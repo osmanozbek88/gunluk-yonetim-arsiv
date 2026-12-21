@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18382e">
+  <meta name="description" content="Şirketler grubu için günlük veri girişi ve yönetim raporu.">
+  <title>Günlük Yönetim</title>
+  <link rel="stylesheet" href="bootstrap.min.css">
+  <link rel="stylesheet" href="style.css">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><script src="pages-login.js" defer></script>
+</head>
+<body><main id="archive-login-screen" class="container" style="max-width:29rem;margin:12vh auto">
+    <section class="section p-4"><h1 class="h3">Günlük Yönetim</h1><p>Rapor arşivini açmak için ortak şifreyi gir.</p>
+    <form id="archive-login"><label class="form-label" for="archive-password">Giriş şifresi</label>
+    <input class="form-control mb-3" id="archive-password" type="password" autocomplete="current-password" required>
+    <button class="btn button primary" type="submit">Arşivi aç</button><p id="archive-login-status" class="mt-3" role="status"></p></form></section></main><div id="archive-app" hidden>
+  <a class="skip visually-hidden-focusable position-fixed" href="#main">İçeriğe geç</a>
+  <header class="masthead">
+    <div class="container-xxl">
+      <div class="masthead-inner">
+        <button class="brand" type="button" data-view="overview" aria-label="Günlük Yönetim ana sayfa">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <strong>Günlük Yönetim</strong>
+        </button>
+        <span class="masthead-status"><span class="icon" data-icon="database"></span><span id="top-status"></span></span>
+        <button type="button" class="btn icon-button menu-toggle" data-action="menu" aria-label="Menüyü aç" aria-controls="navigation" aria-expanded="false"><span class="icon" data-icon="menu"></span></button>
+      </div>
+      <nav class="nav side-nav" id="navigation" aria-label="Ana menü"></nav>
+    </div>
+  </header>
+  <main class="container-xxl" id="main" tabindex="-1"></main>
+  <div id="toast" role="status" class="report-toast" hidden></div>
+  <dialog id="copy-dialog" aria-labelledby="copy-title"><h2 id="copy-title">Rapor metni</h2><p>Metni seçip kopyalayabilirsiniz.</p><label class="visually-hidden" for="copy-text">Rapor metni</label><textarea class="form-control" id="copy-text" readonly rows="11"></textarea><form method="dialog" class="text-end"><button class="btn button secondary">Kapat</button></form></dialog>
+  <dialog id="planner-dialog" class="planner-dialog" aria-labelledby="planner-dialog-title"></dialog>
+  <dialog id="lightbox-dialog" class="lightbox-dialog" aria-label="Görsel önizleme"></dialog>
+</div></body>
+</html>
