@@ -189,7 +189,7 @@ function metricStrip(report) {
   const n = numbers(report);
   const crm = crmRows(report);
   const crmLeads = sumValues(crm.map((row) => row.metrics.leads));
-  const sales = sumValues(crm.map((row) => row.metrics.sales));
+  const sales = sumValues([...crm.map((row) => row.metrics.sales), total(groupRows(report, "eventSales"), "sales")]);
   const metrics = [
     { name: "Doğrulanan reklam harcaması", value: amount(n.spend), foot: adPlatformText(n), view: "advertising" },
     { name: "Sosyal medya erişimi", value: count(n.reach), foot: `Etkileşim ${count(n.engagement)}${n.facebookViewers !== null ? ` · Facebook görüntüleyen ${count(n.facebookViewers)}` : ""}`, view: "socialReport" },
@@ -227,6 +227,26 @@ function table(headers, rows, emptyMessage, foot = null) {
   const tfoot = foot ? `<tfoot><tr><th scope="row">${foot[0]}</th>${foot.slice(1).map((cell) => `<td>${cell}</td>`).join("")}</tr></tfoot>` : "";
   return `<div class="table-responsive"><table class="table"><thead><tr>${headers.map((heading) => `<th scope="col">${esc(heading)}</th>`).join("")}</tr></thead><tbody>${rows.map(([name, ...cells]) => `<tr><th scope="row">${name}</th>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody>${tfoot}</table></div>`;
 }
+function dailySalesSection(report) {
+  const accounts = crmRows(report);
+  const events = groupRows(report, "eventSales");
+  if (!accounts.some(({ metrics }) => metrics.sales !== null || metrics.salesRevenue !== null) && !events.length) return "";
+
+  const accountRows = accounts.map(({ entry, metrics }) => [
+    esc(entry.label), count(metrics.sales), kommoRevenue(metrics.salesRevenue)
+  ]);
+  const accountTotals = ["Toplam", count(sumValues(accounts.map(({ metrics }) => metrics.sales))), kommoRevenue(sumValues(accounts.map(({ metrics }) => metrics.salesRevenue)))];
+  const eventRows = events.map((row) => [
+    esc(row.pipeline), count(rowNumber(row, "booked")), count(rowNumber(row, "currentBooked")),
+    valueDate(row.snapshotDate), count(rowNumber(row, "sales")), kommoRevenue(rowNumber(row, "salesRevenue"))
+  ]);
+  const snapshotDates = new Set(events.map((row) => row.snapshotDate));
+  const sameSnapshot = snapshotDates.size === 1 && onlyDate(events[0]?.snapshotDate);
+  const eventTotals = ["Toplam", count(total(events, "booked")), count(sameSnapshot ? total(events, "currentBooked") : null),
+    sameSnapshot ? valueDate(events[0].snapshotDate) : "—", count(total(events, "sales")), kommoRevenue(total(events, "salesRevenue"))];
+  const eventTable = events.length ? `<h3>Event</h3>${table(["Huni", "Günün rezervasyonu", "Booked / Reservation toplamı", "Sayım tarihi", "Günün satışı", "Kommo satış değeri"], eventRows, "", eventTotals)}` : "";
+  return `<section class="section">${sectionHead("Günün satışları")}${table(["Kommo hesabı", "Günün satışı", "Kommo satış değeri"], accountRows, "", accountTotals)}${eventTable}</section>`;
+}
 function companyTable(report) {
   const rows = companiesOf(report, true).map((name) => {
     const companyReport = byCompany(report, name);
@@ -239,7 +259,7 @@ function companyTable(report) {
 function overview() {
   const report = currentReport();
   return head("Günlük durum", "", button("Raporu Aç", { i: "document", data: 'data-view="report"' }) + button("Veri Girişi", { i: "plus", style: "primary", data: 'data-view="entry"' }))
-    + dateStrip() + demoStrip() + metricStrip(report)
+    + dateStrip() + demoStrip() + metricStrip(report) + dailySalesSection(report)
     + `<div class="row overview-grid"><div class="col-lg-4 order-lg-2">${agenda(report)}</div><div class="col-lg-8 order-lg-1">${homeChannels(report)}<section class="section">${sectionHead("Şirket bazında")}${companyTable(report)}</section></div></div>`;
 }
 
@@ -439,7 +459,7 @@ function reportPage() {
   const body = summaryActive ? "" : active === "team" ? reportTeam(report) : reportChannel(report, active, measured);
   return `<article class="report"><div class="report-brand">Günlük Yönetim · Şirketler grubu</div>${head("Günlük Yönetim Raporu", sourceNote, actions)}${dateStrip()}${demoStrip()}
   <div class="nav report-tabs" role="tablist" aria-label="Yönetim raporu bölümleri">${tabs}</div>
-  <div class="report-summary${summaryActive ? "" : " report-print-only"}" ${summaryActive ? panel : ""}>${metricStrip(report)}
+  <div class="report-summary${summaryActive ? "" : " report-print-only"}" ${summaryActive ? panel : ""}>${metricStrip(report)}${dailySalesSection(report)}
   <section class="section">${sectionHead("Yönetici özeti")}${notes.length ? `<div class="summary-notes">${notes.map(([label, value]) => `<p><strong>${esc(label)}</strong> · ${esc(value)}</p>`).join("")}</div>` : `<div class="empty">Bu tarih için yönetici notu bulunmuyor.</div>`}</section>
   ${summaries.length ? summaries.map(([title, headers, rows]) => `<section class="section">${sectionHead(title)}${table(headers, rows.map((row) => row.map(esc)), "")}</section>`).join("") : `<section class="section">${sectionHead("Şirket bazında sonuçlar")}${companyTable(report)}</section>`}
   <section class="section" id="report-actions" tabindex="-1">${sectionHead("Açık aksiyonlar ve aksaklıklar")}${actionTable(report)}</section>
