@@ -92,7 +92,7 @@ function validLink(value) {
   }
 }
 
-const adBrands = ["Lara Smile", "Lara Smile Premium", "Mtturkey", "Medworld"];
+const adBrands = ["Lara Smile", "Lara Smile Premium", "Mtturkey", "Medworld", "Cosmos Clinic", "Renua Clinic"];
 const socialNames = [...adBrands.slice(0, 3), "Renua Clinic", "Renua Hair", "Medworld Clinic", "Medworld TR", "Renua TR", "Cosmos Clinic"];
 const webNames = ["medworld", "mtturkey", "larasmile", "larasmilepremium", "cosmosclinic", "renuaclinic", "renuahair"];
 const siteCompanies = ["Medworld", "Mtturkey", "Lara Smile", "Lara Smile Premium", "Cosmos Clinic", "Renua Clinic", "Renua Hair"];
@@ -106,7 +106,7 @@ const adEntries = Object.entries(adOwners).flatMap(([account, owners]) => adBran
   label: company,
   fixed: { company, account, market },
   owner: owners[index],
-  known: market !== "" && account === "Meta" && company !== "Medworld"
+  known: market !== "" && account === "Meta" && index < 3
 }))));
 const adAccountKey = (row) => [row.company, row.account, row.market].map(channelKey).join("\0");
 const adMarketLabel = (market) => market || "Pazarı belirtilmedi";
@@ -134,7 +134,7 @@ const channels = {
   advertising: { title: "Reklamlar", entity: "Reklam hesabı", groups: ["accounts", "ads"], single: "accounts", entries: adEntries },
   socialReport: { title: "Sosyal Medya", entity: "Sosyal medya hesabı", groups: ["social", "posts"], single: "social", entries: socialNames.map((account) => ({ id: channelKey(account), label: account, fixed: { company: account, account } })) },
   webReport: { title: "Web Siteleri", entity: "Web sitesi", groups: ["sites", "siteWork", "traffic", "seo"], single: "sites", entries: webNames.map((site, index) => ({ id: site, label: site, fixed: { company: siteCompanies[index], site } })) },
-  crmReport: { title: "CRM Raporu", entity: "Kommo hesabı", groups: ["kommo", "stages", "crmFindings"], single: "kommo", entries: [...adBrands.slice(0, 2), "Medworld", "Mtturkey", "Cosmos Clinic"].map((company) => ({ id: channelKey(company), label: company, fixed: { company } })) }
+  crmReport: { title: "CRM Raporu", entity: "Kommo hesabı", groups: ["kommo", "stages", "crmFindings"], single: "kommo", entries: ["Lara Smile", "Lara Smile Premium", "Medworld", "Mtturkey", "Cosmos Clinic", "Renua Clinic"].map((company) => ({ id: channelKey(company), label: company, fixed: { company } })) }
 };
 function channelEntry(area, id) {
   return channels[area]?.entries.find((entry) => entry.id === id);

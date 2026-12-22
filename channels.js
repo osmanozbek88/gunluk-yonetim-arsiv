@@ -168,9 +168,12 @@ function groupedAdvertising(campaigns, showBrand = true, report = null) {
     return `<div class="ad-market-group">${table(adGroupHeaders, selected.map((row) => groupedAdValues(row, report).map(esc)), "")}${detailsDrawer(selected)}</div>`;
   }).join("");
 }
-function turkeyFootnote(trAds) {
-  if (!trAds.length) return "";
-  const items = trAds.map((row) => {
+function turkeyFootnote(trAds, trAccounts) {
+  const campaignPlatforms = new Set(trAds.map((row) => channelKey(row.account)));
+  const accountOnlyRows = trAccounts.filter((row) => !campaignPlatforms.has(channelKey(row.account)) && rowNumber(row, "spend") !== null);
+  const rows = [...trAds, ...accountOnlyRows];
+  if (!rows.length) return "";
+  const items = rows.map((row) => {
     const parts = [row.account, row.purpose, row.ad].filter(Boolean).map(esc);
     const spend = rowNumber(row, "spend");
     const res = resultText([row]);
@@ -237,15 +240,17 @@ function brandAdvertisingCards(report) {
     const mainAds = brandAds.filter((row) => channelKey(row.market) !== "turkiye");
     const mainAccounts = brandAccounts.filter((row) => channelKey(row.market) !== "turkiye");
     const trAds = brandAds.filter((row) => channelKey(row.market) === "turkiye");
+    const trAccounts = brandAccounts.filter((row) => channelKey(row.market) === "turkiye");
     const cards = ["Google Ads", "Meta"].map((platform) => {
       const matchPlatform = (row) => channelKey(row.account) === channelKey(platform);
       return brandPlatformCard(company, platform, mainAds.filter(matchPlatform), mainAccounts.filter(matchPlatform), report);
     }).filter(Boolean);
-    if (!cards.length && !trAds.length) return "";
+    const trNote = turkeyFootnote(trAds, trAccounts);
+    if (!cards.length && !trNote) return "";
     return `<article class="ad-brand-section">
       <div class="ad-brand-head">${brandLogoOnly(company)}</div>
       ${cards.length ? `<div class="ad-platform-cards">${cards.join("")}</div>` : ""}
-      ${turkeyFootnote(trAds)}
+      ${trNote}
     </article>`;
   }).filter(Boolean);
   return blocks.length ? `<div class="ad-brand-list">${blocks.join("")}</div>` : '<p class="empty">Bu gün için reklam veya kampanya kaydı yok.</p>';
