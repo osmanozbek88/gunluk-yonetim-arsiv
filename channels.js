@@ -115,20 +115,23 @@ function groupLeadCount(row, report) {
     && channelKey(item.market || "Yurtdışı") === channelKey(row.market || "Yurtdışı")
     && channelKey(item.adGroup) === channelKey(row.group)
   );
-  return match ? Number(match.leads) : null;
+  if (match) return Number(match.leads);
+  const accountRows = (report?.accounts || []).filter((item) => adAccountKey(item) === adAccountKey(row));
+  return accountRows.length === 1 && rowNumber(accountRows[0], "crm") === 0 ? 0 : null;
 }
+const displayGroupLeadCount = (leads) => leads === null ? "Grup kırılımı yok" : count(leads);
 function groupedAdValues(row, report) {
   const n = adMetrics([], row.campaigns);
   const conv = sumConversions(row.campaigns);
   const leads = groupLeadCount(row, report);
-  return [row.group, row.account || "—", amount(n.budget), amount(n.spend), stat(conv), amount(costPerLead(n.spend, conv)), count(leads), amount(costPerLead(n.spend, leads)), resultText(row.campaigns)];
+  return [row.group, row.account || "—", amount(n.budget), amount(n.spend), stat(conv), amount(costPerLead(n.spend, conv)), displayGroupLeadCount(leads), amount(costPerLead(n.spend, leads)), resultText(row.campaigns)];
 }
 const platformTableHeaders = () => ["Reklam", "Günlük bütçe", "Harcama", "Toplam dönüşüm", "Dönüşüm başı maliyet", "Toplam lead", "Lead başı maliyet", "Dağılım"];
 function platformGroupValues(row, report) {
   const n = adMetrics([], row.campaigns);
   const conv = sumConversions(row.campaigns);
   const leads = groupLeadCount(row, report);
-  return [row.group, amount(n.budget), amount(n.spend), stat(conv), amount(costPerLead(n.spend, conv)), count(leads), amount(costPerLead(n.spend, leads)), resultText(row.campaigns)];
+  return [row.group, amount(n.budget), amount(n.spend), stat(conv), amount(costPerLead(n.spend, conv)), displayGroupLeadCount(leads), amount(costPerLead(n.spend, leads)), resultText(row.campaigns)];
 }
 function campaignTable(rows) {
   const headers = ["Kampanya", "Günlük bütçe", "Harcama", "Toplam dönüşüm", "Dönüşüm başı maliyet", "Dağılım"];
