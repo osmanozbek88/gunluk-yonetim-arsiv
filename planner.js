@@ -603,16 +603,23 @@ async function handlePlannerFiles(fileList) {
   syncPlannerDialog();
 }
 
-async function persistSocialPlans(nextPlans, successMessage, nextGoals = socialGoals) {
-  if (writingReport) return false;
+// Değişiklik ekrandaki kopyaya değil, dosyadan yeni okunan son hale uygulanır.
+async function persistSocialPlans(applyChange, successMessage) {
+  if (writingReport) {
+    toast("Önceki kayıt sürüyor. Birkaç saniye sonra yeniden deneyin.");
+    return false;
+  }
   writingReport = true;
   try {
-    const { reports: latestReports, revision } = await reportSnapshot();
+    const latest = await reportSnapshot();
+    adoptSnapshot(latest);
+    const nextPlans = structuredClone(socialPlans);
+    const nextGoals = structuredClone(socialGoals);
+    applyChange(nextPlans, nextGoals);
     const cleaned = sanitizeSocialPlans(nextPlans);
     const cleanedGoals = sanitizeSocialGoals(nextGoals);
-    const nextRev = await writeReports(latestReports, revision, cleaned, cleanedGoals);
+    const nextRev = await writeReports(reports, latest.revision, cleaned, cleanedGoals);
     if (nextRev) lastRevision = nextRev;
-    reports = latestReports;
     socialPlans = cleaned;
     socialGoals = cleanedGoals;
     storageProblem = "";
@@ -621,11 +628,17 @@ async function persistSocialPlans(nextPlans, successMessage, nextGoals = socialG
     if (successMessage) toast(successMessage);
     return true;
   } catch (error) {
+    render();
+    syncPlannerDialog();
     toast(error.message || "Sosyal medya planı kaydedilemedi.");
     return false;
   } finally {
     writingReport = false;
   }
+}
+
+function goalsText(entry) {
+  return JSON.stringify([entry?.owner || "", entry?.summary || "", entry?.items || []]);
 }
 
 async function savePlanFormItem() {
@@ -640,12 +653,10 @@ async function savePlanFormItem() {
     toast("Kaydetmek için en az bir başlık, paragraf veya görsel girin.");
     return;
   }
-  const nextPlans = structuredClone(socialPlans);
-  if (!nextPlans[brandId]) nextPlans[brandId] = {};
-  if (!Array.isArray(nextPlans[brandId][date])) nextPlans[brandId][date] = [];
-  const list = nextPlans[brandId][date];
+  const editId = state.planEditId;
+  const editBase = state.planEditBase;
   const entry = {
-    id: state.planEditId || `sp_${date}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    id: editId || `sp_${date}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     kind: ["publish", "prep", "special"].includes(form.kind) ? form.kind : "publish",
     title,
     body,
@@ -654,42 +665,62 @@ async function savePlanFormItem() {
     platforms: [...(form.platforms || [])],
     images
   };
-  if (state.planEditId) {
-    const idx = list.findIndex((item) => item.id === state.planEditId);
-    if (idx >= 0) list[idx] = entry;
-    else list.push(entry);
-  } else {
-    list.push(entry);
+  const saved = await persistSocialPlans((plans) => {
+    const byDate = plans[brandId] ||= {};
+    const list = byDate[date] ||= [];
+    const idx = editId ? list.findIndex((item) => item.id === editId) : -1;
+    if (idx < 0) {
+      list.push(entry);
+      return;
+    }
+    if (JSON.stringify(list[idx]) !== editBase) throw new Error("Bu kayıt başka bir yerde değişti. Metninizi kopyalayın, kaydı yeniden açıp düzenleyin.");
+    list[idx] = entry;
+  }, editId ? "Plan kaydı güncellendi." : "Takvime eklendi.");
+  if (saved && state.planDay === date && state.planEditId === editId) {
+    state.planEditId = "";
+    state.planEditBase = "";
+    state.planForm = defaultPlanForm(entry.kind);
+    syncPlannerDialog();
   }
-  const wasEditing = Boolean(state.planEditId);
-  state.planEditId = "";
-  state.planForm = defaultPlanForm(entry.kind);
-  await persistSocialPlans(nextPlans, wasEditing ? "Plan kaydı güncellendi." : "Takvime eklendi.");
 }
 
 async function deletePlanItem(itemId) {
   const date = state.planDay;
   const brandId = state.planBrand || channelKey(socialNames[0]);
-  const nextPlans = structuredClone(socialPlans);
-  const list = nextPlans[brandId]?.[date];
-  if (!Array.isArray(list)) return;
-  nextPlans[brandId][date] = list.filter((item) => item.id !== itemId);
-  if (!nextPlans[brandId][date].length) delete nextPlans[brandId][date];
-  if (state.planEditId === itemId) {
+  const deleted = await persistSocialPlans((plans) => {
+    const list = plans[brandId]?.[date];
+    if (!Array.isArray(list)) return;
+    plans[brandId][date] = list.filter((item) => item.id !== itemId);
+    if (!plans[brandId][date].length) delete plans[brandId][date];
+  }, "Kayıt silindi.");
+  if (deleted && state.planEditId === itemId) {
     state.planEditId = "";
+    state.planEditBase = "";
     state.planForm = defaultPlanForm();
+    syncPlannerDialog();
   }
-  await persistSocialPlans(nextPlans, "Kayıt silindi.");
 }
 
 async function markPlanItemDone(itemId) {
   const date = state.planDay;
   const brandId = state.planBrand || channelKey(socialNames[0]);
-  const nextPlans = structuredClone(socialPlans);
-  const item = nextPlans[brandId]?.[date]?.find((row) => row.id === itemId);
-  if (!item) return;
-  item.status = item.kind === "prep" ? "Hazır" : "Paylaşıldı";
-  await persistSocialPlans(nextPlans, item.kind === "prep" ? "Hazır olarak işaretlendi." : "Paylaşıldı olarak işaretlendi.");
+  const current = planItemsFor(brandId, date).find((row) => row.id === itemId);
+  if (!current) return;
+  const status = current.kind === "prep" ? "Hazır" : "Paylaşıldı";
+  let before = "";
+  let after = "";
+  const saved = await persistSocialPlans((plans) => {
+    const item = plans[brandId]?.[date]?.find((row) => row.id === itemId);
+    if (!item) throw new Error("Bu kayıt başka bir yerde silinmiş.");
+    before = JSON.stringify(item);
+    item.status = status;
+    after = JSON.stringify(item);
+  }, current.kind === "prep" ? "Hazır olarak işaretlendi." : "Paylaşıldı olarak işaretlendi.");
+  if (saved && state.planEditId === itemId && state.planEditBase === before) {
+    state.planEditBase = after;
+    if (state.planForm) state.planForm.status = status;
+    syncPlannerDialog();
+  }
 }
 
 function openPlannerDay(date, itemId = "") {
@@ -700,6 +731,7 @@ function openPlannerDay(date, itemId = "") {
     const existing = planItemsFor(brandId, date).find((item) => item.id === itemId);
     if (existing) {
       state.planEditId = existing.id;
+      state.planEditBase = JSON.stringify(existing);
       state.planForm = structuredClone(existing);
     } else {
       state.planEditId = "";
@@ -730,6 +762,7 @@ function handlePlannerAction(button) {
       const current = socialGoals[brandId] || { summary: "", items: [] };
       state.planGoalsEditing = true;
       state.planGoalsDraft = structuredClone(current);
+      state.planGoalsBase = goalsText(current);
       if (!state.planGoalsDraft.items.length) state.planGoalsDraft.items.push({ cadence: "Haftada 1", tone: "weekly", title: "", detail: "" });
       render();
       return true;
@@ -754,26 +787,31 @@ function handlePlannerAction(button) {
     }
     case "save-goals": {
       const brandId = state.planBrand || channelKey(socialNames[0]);
-      const nextGoals = structuredClone(socialGoals);
-      const prevStoryDays = socialGoals[brandId]?.storyDays || [];
-      nextGoals[brandId] = { ...structuredClone(state.planGoalsDraft || { summary: "", items: [] }), storyDays: prevStoryDays };
-      state.planGoalsEditing = false;
-      state.planGoalsDraft = null;
-      persistSocialPlans(socialPlans, "Aylık hedefler kaydedildi.", nextGoals);
+      const draft = structuredClone(state.planGoalsDraft || { owner: "", summary: "", items: [] });
+      const base = state.planGoalsBase;
+      persistSocialPlans((plans, goals) => {
+        if (goalsText(goals[brandId]) !== base) throw new Error("Bu hedefler başka bir yerde değişti. Metninizi kopyalayın, İptal ile çıkıp yeniden düzenleyin.");
+        goals[brandId] = { ...draft, storyDays: goals[brandId]?.storyDays || [] };
+      }, "Aylık hedefler kaydedildi.").then((saved) => {
+        if (!saved || state.planBrand !== brandId) return;
+        state.planGoalsEditing = false;
+        state.planGoalsDraft = null;
+        render();
+      });
       return true;
     }
     case "toggle-story": {
       const date = button.dataset.planDate;
       if (!onlyDate(date)) return true;
       const brandId = state.planBrand || channelKey(socialNames[0]);
-      const nextGoals = structuredClone(socialGoals);
-      if (!nextGoals[brandId]) nextGoals[brandId] = { summary: "", items: [], storyDays: [] };
-      const set = new Set(nextGoals[brandId].storyDays || []);
-      const added = !set.has(date);
-      if (added) set.add(date);
-      else set.delete(date);
-      nextGoals[brandId].storyDays = [...set].sort();
-      persistSocialPlans(socialPlans, added ? `${shortDate(date)} · Günlük Story tamamlandı.` : `${shortDate(date)} · Story işareti kaldırıldı.`, nextGoals);
+      const added = !(socialGoals[brandId]?.storyDays || []).includes(date);
+      persistSocialPlans((plans, goals) => {
+        const entry = goals[brandId] ||= { owner: "", summary: "", items: [], storyDays: [] };
+        const days = new Set(entry.storyDays || []);
+        if (added) days.add(date);
+        else days.delete(date);
+        entry.storyDays = [...days].sort();
+      }, added ? `${shortDate(date)} · Günlük Story tamamlandı.` : `${shortDate(date)} · Story işareti kaldırıldı.`);
       return true;
     }
     case "month-step":
@@ -808,6 +846,7 @@ function handlePlannerAction(button) {
       const existing = planItemsFor(brandId, state.planDay).find((item) => item.id === button.dataset.planItemId);
       if (existing) {
         state.planEditId = existing.id;
+        state.planEditBase = JSON.stringify(existing);
         state.planForm = structuredClone(existing);
         syncPlannerDialog();
         document.getElementById("planner-editor-box")?.scrollIntoView({ behavior: "smooth", block: "nearest" });

@@ -31,6 +31,7 @@ const stat = (value) => isSet(value) ? numberFormat.format(Number(value)) : "—
 const pages = {
   overview: "Günlük Durum",
   advertising: "Reklamlar",
+  agencies: "Ajanslar",
   socialReport: "Sosyal Medya",
   socialPlan: "Sosyal Medya Planı",
   webReport: "Web Siteleri",
@@ -74,8 +75,8 @@ const initialDate = readOnlyReport ? Object.keys(reports).sort().at(-1) || today
 const state = {
   page: readOnlyReport ? "archive" : "overview", date: initialDate, section: "tasks", scope: null, legacy: false,
   reportTab: "summary", reportEntity: "", hideDemo, drafts: new Map(), dirty: new Set(), error: "", menu: false,
-  planBrand: channelKey(socialNames[0]), planMonth: initialDate.slice(0, 7), planFilter: "all", planDay: "", planEditId: "", planForm: null, planLightbox: "",
-  planGoalsEditing: false, planGoalsDraft: null
+  planBrand: channelKey(socialNames[0]), planMonth: initialDate.slice(0, 7), planFilter: "all", planDay: "", planEditId: "", planEditBase: "", planForm: null, planLightbox: "",
+  planGoalsEditing: false, planGoalsDraft: null, planGoalsBase: ""
 };
 let toastTimer;
 
@@ -118,6 +119,15 @@ async function writeReports(next, revision, nextPlans = socialPlans, nextGoals =
   if (!response.ok) throw new Error(body.error || "Yerel dosyaya yazılamadı.");
   return body.revision || "";
 }
+function adoptSnapshot(snap) {
+  reports = snap.reports;
+  socialPlans = snap.socialPlans || {};
+  socialGoals = snap.socialGoals || {};
+  lastRevision = snap.revision || "";
+  for (const date of state.drafts.keys()) {
+    if (!state.dirty.has(date)) state.drafts.delete(date);
+  }
+}
 async function openReportFile() {
   try {
     const snap = await reportSnapshot();
@@ -140,13 +150,7 @@ async function refreshReportFile() {
   try {
     const snap = await reportSnapshot();
     if (!snap.revision || snap.revision === lastRevision) return;
-    lastRevision = snap.revision;
-    reports = snap.reports;
-    socialPlans = snap.socialPlans || {};
-    socialGoals = snap.socialGoals || {};
-    for (const date of state.drafts.keys()) {
-      if (!state.dirty.has(date)) state.drafts.delete(date);
-    }
+    adoptSnapshot(snap);
     render();
     if (state.planDay) syncPlannerDialog();
   } catch {
@@ -187,14 +191,13 @@ function sectionHead(title, note = "", side = "") {
 }
 function metricStrip(report) {
   const n = numbers(report);
-  const crm = crmRows(report);
-  const crmLeads = sumValues(crm.map((row) => row.metrics.leads));
-  const sales = sumValues([...crm.map((row) => row.metrics.sales), total(groupRows(report, "eventSales"), "sales")]);
+  const leads = leadTotals(report);
+  const sales = crmTotals(report).all.at(-1);
   const metrics = [
     { name: "Doğrulanan reklam harcaması", value: amount(n.spend), foot: adPlatformText(n), view: "advertising" },
     { name: "Sosyal medya erişimi", value: count(n.reach), foot: `Etkileşim ${count(n.engagement)}${n.facebookViewers !== null ? ` · Facebook görüntüleyen ${count(n.facebookViewers)}` : ""}`, view: "socialReport" },
     { name: n.visits === null ? "Arama tıklamaları" : "Web sitesi oturumları", value: count(n.visits ?? n.searchClicks), foot: n.visits === null ? `Arama gösterimi ${count(n.searchImpressions)} · Oturum verisi bekleniyor` : `Arama tıklaması ${count(n.searchClicks)}`, view: "webReport" },
-    { name: "Kommo yeni lead", value: count(crmLeads), foot: `Günün satışları ${count(sales)}`, view: "crmReport" }
+    { name: "Toplam yeni lead", value: count(leads.all), foot: `${leads.other === null ? "" : `Reklamdan ${count(leads.ads)} · Diğer kaynaklar ${count(leads.other)} · `}Günün satışları ${count(sales)}`, view: "crmReport" }
   ];
   return `<div class="metric-strip" role="group" aria-label="Günlük toplamlar">${metrics.map((m) => {
     const content = `<span class="metric-label">${m.name}</span><span class="metric-value">${m.value}</span><span class="metric-foot">${m.foot}</span>`;
@@ -513,7 +516,7 @@ function archive() {
   const rows = Object.keys(reports).sort().reverse().map((date) => {
     const report = reports[date];
     const n = numbers(report);
-    const leads = crmMetrics(groupRows(report, "kommo")).leads ?? n.leads;
+    const leads = leadTotals(report).all ?? n.leads;
     return [esc(longDate(date)), count(companiesOf(report).length), amount(n.spend), count(leads), count(actionsOf(report, date).length), `<div class="inline-actions">${button("Raporu Aç", { data: `data-view="report" data-date="${date}"` })}${button("Düzenle", { style: "plain", data: `data-view="entry" data-date="${date}"` })}</div>`];
   });
   return `${head("Rapor Arşivi", "Kaydedilen günleri açın veya düzenleyin.", button("Veri Girişi", { i: "plus", style: "primary", data: 'data-view="entry"' }))}<section class="section">${sectionHead("Kayıtlı raporlar", `${count(rows.length)} gün`)}${table(["Rapor tarihi", "Şirket", "Harcama", "Lead", "Açık aksiyon", "İşlemler"], rows, "Henüz kaydedilmiş rapor bulunmuyor.")}</section>`;
@@ -521,9 +524,9 @@ function archive() {
 function backup() {
   return `${head("Yedekleme", "Rapor kayıtları bu tarayıcıda saklanır. Başka bir tarayıcıda açmak için yedek kullanın.")}
   <section class="section">${sectionHead("Yedeği indir")}<div class="backup-panel"><p>${count(Object.keys(reports).length)} gün kayıtlı.</p>${button("JSON Yedeğini İndir", { i: "download", data: 'data-action="export"', style: "primary" })}</div></section>
-  <section class="section">${sectionHead("Yedekten içe aktar")}<div class="backup-panel"><p>Günlük verileri tamamlamak için aynı tarihteki boş reklam, sosyal medya ve web alanlarını doldurabilirsiniz. Girilmiş değerler korunur.</p><label class="visually-hidden" for="backup-file">Rapor yedek dosyası</label><input class="form-control" id="backup-file" type="file" accept=".json,application/json"><details><summary>JSON metninden içe aktar</summary><label class="visually-hidden" for="backup-data">Rapor yedek metni</label><textarea class="form-control" id="backup-data" rows="4" spellcheck="false"></textarea></details><div class="inline-actions">${button("Yedeği İçe Aktar", { i: "upload", data: 'data-action="import"' })}${button("Eksik Günlük Verileri Ekle", { data: 'data-action="supplement"' })}</div></div></section>`;
+  <section class="section">${sectionHead("Yedekten içe aktar")}<div class="backup-panel"><p>Günlük verileri tamamlamak için aynı tarihteki boş reklam, sosyal medya ve web alanlarını doldurabilirsiniz. Girilmiş değerler korunur. “Yedeği İçe Aktar”, eksik günlerle birlikte sosyal medya planlarını, hedefleri ve Story işaretlerini de ekler.</p><label class="visually-hidden" for="backup-file">Rapor yedek dosyası</label><input class="form-control" id="backup-file" type="file" accept=".json,application/json"><details><summary>JSON metninden içe aktar</summary><label class="visually-hidden" for="backup-data">Rapor yedek metni</label><textarea class="form-control" id="backup-data" rows="4" spellcheck="false"></textarea></details><div class="inline-actions">${button("Yedeği İçe Aktar", { i: "upload", data: 'data-action="import"' })}${button("Eksik Günlük Verileri Ekle", { data: 'data-action="supplement"' })}</div></div></section>`;
 }
-const renderPage = { overview, socialPlan: socialPlanPage, entry: editPanel, report: reportPage, archive, backup, ...Object.fromEntries(Object.keys(channels).map((area) => [area, () => channelPage(area)])) };
+const renderPage = { overview, agencies: agencyPage, socialPlan: socialPlanPage, entry: editPanel, report: reportPage, archive, backup, ...Object.fromEntries(Object.keys(channels).map((area) => [area, () => channelPage(area)])) };
 function render() {
   const navigation = document.getElementById("navigation");
   navigation.classList.toggle("open", state.menu);
@@ -545,8 +548,17 @@ function toast(message) {
   const element = document.getElementById("toast");
   element.textContent = message;
   element.hidden = false;
+  // Bildirim, açık pencerelerin arkasında kalmasın.
+  if (element.showPopover) {
+    element.popover = "manual";
+    if (element.matches(":popover-open")) element.hidePopover();
+    element.showPopover();
+  }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { element.hidden = true; }, 4300);
+  toastTimer = setTimeout(() => {
+    if (element.matches("[popover]:popover-open")) element.hidePopover();
+    element.hidden = true;
+  }, 4300);
 }
 function changeDate(date) {
   if (!onlyDate(date) || date < "1900-01-02" || date > "9998-12-30") return;
@@ -625,6 +637,38 @@ function exportBackup() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+// Mevcut kayıtlar korunur; yalnızca eksik planlar, hedefler ve Story işaretleri eklenir.
+function mergePlanning(current, incomingPlans, incomingGoals) {
+  const plans = structuredClone(current.socialPlans);
+  const goals = structuredClone(current.socialGoals);
+  let planCount = 0;
+  let goalCount = 0;
+  const content = (item) => JSON.stringify([item.kind, item.title, item.body]);
+  for (const [brand, byDate] of Object.entries(incomingPlans)) {
+    const target = plans[brand] ||= {};
+    const ids = new Set(Object.values(target).flat().map((item) => item.id));
+    for (const [date, items] of Object.entries(byDate)) {
+      const known = new Set((target[date] || []).map(content));
+      const missing = items.filter((item) => !ids.has(item.id) && !known.has(content(item)));
+      if (!missing.length) continue;
+      target[date] = [...(target[date] || []), ...missing];
+      planCount += missing.length;
+    }
+  }
+  for (const [brand, entry] of Object.entries(incomingGoals)) {
+    const before = goals[brand] || { owner: "", summary: "", items: [], storyDays: [] };
+    const after = {
+      owner: before.owner || entry.owner,
+      summary: before.summary || entry.summary,
+      items: before.items.length ? before.items : entry.items,
+      storyDays: [...new Set([...before.storyDays, ...entry.storyDays])].sort()
+    };
+    if (JSON.stringify(after) === JSON.stringify(before)) continue;
+    goals[brand] = after;
+    goalCount++;
+  }
+  return { plans, goals, planCount, goalCount };
+}
 async function importBackup(supplement = false) {
   if (writingReport) return;
   const file = document.getElementById("backup-file")?.files?.[0];
@@ -638,7 +682,12 @@ async function importBackup(supplement = false) {
     const data = JSON.parse(file ? await file.text() : pasted);
     if (data.version !== 1 || !data.reports) throw new Error("Geçersiz yedek");
     const incoming = sanitizeReports(data.reports);
-    const { reports: existing, revision } = await reportSnapshot();
+    const latest = await reportSnapshot();
+    const { reports: existing, revision } = latest;
+    const planning = supplement
+      ? { plans: latest.socialPlans, goals: latest.socialGoals, planCount: 0, goalCount: 0 }
+      : mergePlanning(latest, sanitizeSocialPlans(data.socialPlans), sanitizeSocialGoals(data.socialGoals));
+    const planningChanges = planning.planCount + planning.goalCount;
     const next = { ...existing };
     const updated = [];
     let changes = 0;
@@ -655,16 +704,16 @@ async function importBackup(supplement = false) {
       }
       updated.push(date);
     }
-    if (!updated.length) {
-      toast("Eklenecek yeni tarih veya boş alan bulunamadı.");
+    if (!updated.length && !planningChanges) {
+      toast(supplement ? "Eklenecek yeni tarih veya boş alan bulunamadı." : "Yedekte eklenecek yeni kayıt bulunamadı.");
       return;
     }
-    await writeReports(next, revision);
-    reports = next;
+    const nextRevision = await writeReports(next, revision, planning.plans, planning.goals);
+    adoptSnapshot({ reports: next, socialPlans: planning.plans, socialGoals: planning.goals, revision: nextRevision });
     storageProblem = "";
     for (const date of updated) state.drafts.delete(date);
     render();
-    toast(supplement ? `${updated.length} gün için ${changes} kayıt eklendi veya tamamlandı.` : `${updated.length} gün eklendi. ${Object.keys(incoming).length - updated.length} kayıt atlandı.`);
+    toast(supplement ? `${updated.length} gün için ${changes} kayıt eklendi veya tamamlandı.` : `${updated.length} gün, ${planning.planCount} plan kaydı ve ${planning.goalCount} hesabın hedefleri eklendi. ${Object.keys(incoming).length - updated.length} gün atlandı.`);
   } catch {
     toast(useReportFile ? "Yedek okunamadı veya yerel dosyaya kaydedilemedi." : "Yedek okunamadı veya tarayıcıya kaydedilemedi.");
   } finally {
