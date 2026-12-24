@@ -295,15 +295,11 @@ function adPlaceOf(row) {
 }
 const wholeAmount = (value) => value === null ? "—" : `${count(value)} ₺`;
 function agencyAccount(report, company, platform) {
-  const mine = (row) => channelKey(row.company) === channelKey(company) && channelKey(row.account) === channelKey(platform);
-  const main = (row) => channelKey(row.market) !== "turkiye";
-  const ads = groupRows(report, "ads").filter(mine);
-  const accounts = groupRows(report, "accounts").filter(mine);
-  const mainAds = ads.filter(main), mainAccounts = accounts.filter(main);
+  // Türkiye reklamlarına ajans bakmaz; bu sayfaya hiç girmez.
+  const mine = (row) => channelKey(row.company) === channelKey(company) && channelKey(row.account) === channelKey(platform) && channelKey(row.market) !== "turkiye";
+  const mainAds = groupRows(report, "ads").filter(mine), mainAccounts = groupRows(report, "accounts").filter(mine);
   const metrics = adMetrics(mainAccounts, mainAds);
-  const spent = (row) => !main(row) && rowNumber(row, "spend") > 0;
-  const turkey = turkeyFootnote(ads.filter(spent), accounts.filter(spent));
-  if (!mainAds.length && !(metrics.spend > 0) && !turkey) return null;
+  if (!mainAds.length && !(metrics.spend > 0)) return null;
   const matched = total(mainAds, "matchedLeads");
   const { complete, leads } = accountLeads(mainAccounts, mainAds);
   const services = new Map();
@@ -318,7 +314,7 @@ function agencyAccount(report, company, platform) {
   const listed = total(mainAds, "spend");
   if (cards.length === 1 && cards[0].leads === null) cards[0].leads = leads;
   return {
-    company, platform, cards, turkey, matched, complete, budget: metrics.budget, spend: metrics.spend, conversions: metrics.conversions, leads,
+    company, platform, cards, matched, complete, budget: metrics.budget, spend: metrics.spend, conversions: metrics.conversions, leads,
     unknownBudgets: mainAds.filter((row) => !isSet(row.budget)).length,
     unlisted: metrics.spend !== null && listed !== null && metrics.spend - listed > 1 ? metrics.spend - listed : null
   };
@@ -357,7 +353,6 @@ function agencySection(agency) {
     <div class="agency-account-body"><div class="agency-cards${item.cards.length === 4 || item.cards.length > 6 ? " is-many" : ""}">${item.cards.map(agencyCard).join("")}</div>${item.cards.length ? "" : '<p class="agency-note">Bu gün yalnızca hesap toplamı kaydedildi, reklam ayrıntısı yok.</p>'}
     ${item.unlisted !== null ? `<p class="agency-note">Duraklatılmış kampanyalar ${esc(wholeAmount(item.unlisted))} harcadı, toplama dahil.</p>` : ""}
     ${!item.complete && item.leads > 0 && item.cards.length > 1 ? `<p class="agency-note">${item.matched ? `${esc(count(item.leads))} lead içinden ${esc(count(item.matched))} tanesinin kampanyası belli.` : "Lead’lerin hangi kampanyadan geldiği belli değil."}</p>` : ""}
-    ${item.turkey}
   </div></section>`).join("");
   return `<article class="agency" id="${agency.id}"><header class="agency-head"><div><h2>${esc(agency.name)}</h2>${agencyDate()}</div>
     <dl>${kpis.map(([label, value, extra]) => `<div><dt>${label}</dt><dd>${esc(value)}${extra ? `<small>${esc(extra)}</small>` : ""}</dd></div>`).join("")}</dl></header>${accounts}</article>`;
@@ -688,7 +683,7 @@ function channelPage(area) {
   const actions = entry
     ? button("Listeye Dön", { data: `data-view="${area}"` }) + channelAction("Veri Gir", "entry", area, entry, channel.single, "primary")
     : (area === "socialReport" ? button("İçerik Takvimi", { i: "calendar", style: "primary", data: 'data-view="socialPlan"' }) : "") + button("Yönetim Raporu", { i: "document", data: 'data-view="report"' });
-  const subtitle = entry ? area === "advertising" ? `${entry.fixed.account} · ${adMarketLabel(entry.fixed.market)} · ${entry.owner}` : channel.entity : "";
+  const subtitle = entry ? area === "advertising" ? [entry.fixed.account, adMarketLabel(entry.fixed.market), entry.owner].filter(Boolean).join(" · ") : channel.entity : "";
   const marketLinks = entry && area === "advertising" ? adMarketSwitch(entry) : "";
   return head(entry?.label || channel.title, subtitle, actions, entry?.fixed.company) + dateStrip() + demoStrip() + marketLinks + (entry ? view.detail(report, entry, date) : view.overview(report, date));
 }

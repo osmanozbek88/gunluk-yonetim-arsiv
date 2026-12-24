@@ -108,7 +108,7 @@ const adEntries = Object.entries(adOwners).flatMap(([account, owners]) => adBran
   id: [channelKey(account), channelKey(company), channelKey(market)].filter(Boolean).join("-"),
   label: company,
   fixed: { company, account, market },
-  owner: owners[index],
+  owner: market === "Türkiye" ? "" : owners[index] || "", // Türkiye reklamlarına ajans bakmaz.
   known: market !== "" && account === "Meta" && index < 3
 }))));
 const agencyNames = ["RTN House", "Dijital E-destek", "Digital Masters"];

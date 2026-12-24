@@ -425,7 +425,7 @@ function reportChannel(report, area, date) {
     return `<option value="${item.id}"${item === entry ? " selected" : ""}>${esc(label)}</option>`;
   }).join("") + (hasOutside ? `<option value="other"${!entry ? " selected" : ""}>Diğer kayıtlar</option>` : "");
   const actions = entry ? channelAction("Veri Girişi", "entry", area, entry, channel.single) : button("Genel Kayıt Girişi", { data: `data-view="entry" data-legacy="yes" data-section="${channel.single}"` });
-  const owner = entry && area === "advertising" ? rowNote(`Sorumlu · ${entry.owner}`) : "";
+  const owner = entry?.owner && area === "advertising" ? rowNote(`Sorumlu · ${entry.owner}`) : "";
   const detail = entry ? `<h2 class="report-entity-heading">${brandTitle(entry.label, entry.fixed.company)}</h2>${owner}${channelViews[area].detail(report, entry, date)}` : outside.map(([key, rows]) => recordSection(key, rows)).join("");
   return `<div class="report-filter"><label for="report-entity"><span>${esc(channel.entity)}</span><select class="form-select" id="report-entity">${options}</select></label>${actions}</div><div class="report-reading">${detail}</div>`;
 }
