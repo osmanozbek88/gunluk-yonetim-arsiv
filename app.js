@@ -73,9 +73,9 @@ try {
 }
 const initialDate = readOnlyReport ? Object.keys(reports).sort().at(-1) || today : today;
 const state = {
-  page: readOnlyReport ? "archive" : "overview", date: initialDate, section: "tasks", scope: null, legacy: false,
+  page: readOnlyReport ? "archive" : "overview", date: initialDate, period: "day", range: null, section: "tasks", scope: null, legacy: false,
   reportTab: "summary", reportEntity: "", hideDemo, drafts: new Map(), dirty: new Set(), error: "", menu: false,
-  planBrand: channelKey(socialNames[0]), planMonth: initialDate.slice(0, 7), planFilter: "all", planDay: "", planEditId: "", planEditBase: "", planForm: null, planLightbox: "",
+  planBrand: channelKey(socialNames[0]), planMonth: initialDate.slice(0, 7), planView: "month", planDate: today, planRange: null, planFilter: "all", planDay: "", planEditId: "", planEditBase: "", planForm: null, planLightbox: "",
   planGoalsEditing: false, planGoalsDraft: null, planGoalsBase: ""
 };
 let toastTimer;
@@ -166,22 +166,84 @@ function pendingFromPrevious() {
   }));
   return [...existing, ...meetingActions].map((row) => ({ ...row }));
 }
-function currentReport() {
+function dayReport() {
   if (isDemo()) return exampleReport(state.date);
   return reports[state.date] || { ...blankReport(), tasks: pendingFromPrevious() };
 }
+// Veri girişi her zaman gün gün yapılır; diğer sayfalar seçilen dönemi gösterir.
+const viewPeriod = () => state.page === "entry" ? "day" : state.period;
+const isPeriod = () => viewPeriod() !== "day";
+const forPeriod = (daily, period) => isPeriod() ? period : daily;
+const currentBounds = () => periodBounds(viewPeriod(), state.date, state.range);
+function periodDays() {
+  const [from, to] = currentBounds();
+  return Object.keys(reports).filter((date) => date >= from && date <= to).sort();
+}
+let periodCache = {};
+function currentReport() {
+  if (!isPeriod() || isDemo()) return dayReport();
+  const key = currentBounds().join();
+  if (periodCache.source !== reports || periodCache.key !== key) periodCache = { source: reports, key, report: combineReports(periodDays().map((date) => [date, reports[date]]), currentBounds()) };
+  return periodCache.report;
+}
 function getDraft() {
-  if (!state.drafts.has(state.date)) state.drafts.set(state.date, structuredClone(currentReport()));
+  if (!state.drafts.has(state.date)) state.drafts.set(state.date, structuredClone(dayReport()));
   return state.drafts.get(state.date);
 }
 
 function head(title, subtitle, actions = "", brand = "") {
   return `<div class="page-head"><div><h1>${brand ? brandTitle(title, brand) : esc(title)}</h1>${subtitle ? `<p class="subtitle">${esc(subtitle)}</p>` : ""}</div>${actions ? `<div class="page-actions">${actions}</div>` : ""}</div>`;
 }
-function dateStrip() {
-  const measured = measurementDate(reports[state.date] || {}, state.date);
-  return `<div class="date-strip"><div class="date-context"><strong>${esc(longDate(state.date))}</strong>${measured !== state.date ? `<span class="date-caption">Ölçüm günü · ${esc(shortDate(measured))}</span>` : ""}${reports[state.date] ? tag("Kayıtlı", "green") : ""}</div>
-    <div class="date-controls">${iconButton("Önceki tarih", "left", 'data-action="date-step" data-shift="-1"')}<label class="visually-hidden" for="report-date">Rapor tarihi</label><input class="form-control date-input" id="report-date" type="date" min="1900-01-02" max="9998-12-30" value="${esc(state.date)}">${iconButton("Sonraki tarih", "right", 'data-action="date-step" data-shift="1"')}${state.date !== today ? button("Bugün", { style: "plain", data: 'data-action="today"' }) : ""}</div></div>`;
+function periodSwitch(active, data, names = periodNames) {
+  return `<div class="planner-filter-group period-switch" role="group" aria-label="Görünüm">${Object.entries(names).map(([key, label]) => `<button type="button" class="planner-filter-btn${active === key ? " active" : ""}" ${data(key)} aria-pressed="${active === key}">${esc(label)}</button>`).join("")}</div>`;
+}
+const dateField = (id, label, value, type = "date") => `<label class="visually-hidden" for="${id}">${esc(label)}</label><input class="form-control date-input" id="${id}" type="${type}"${type === "date" ? ' min="1900-01-02" max="9998-12-30"' : ""} value="${esc(value)}">`;
+const rangeFields = (prefix, [from, to]) => `${dateField(`${prefix}-from`, "Başlangıç tarihi", from)}<span class="date-caption">–</span>${dateField(`${prefix}-to`, "Bitiş tarihi", to)}`;
+// Arşivde günlük görünüm yerine bütün günler listelenir.
+function dateStrip(allDays = false) {
+  const kind = viewPeriod();
+  const names = allDays ? { ...periodNames, day: "Tüm günler" } : periodNames;
+  const switcher = state.page === "entry" ? "" : periodSwitch(kind, (key) => `data-action="period" data-period="${key}"`, names);
+  const strip = (context, controls) => `<div class="date-strip"><div class="date-context">${context}</div>${switcher}<div class="date-controls">${controls}</div></div>`;
+  const steps = (previous, field, next) => iconButton(previous, "left", 'data-action="date-step" data-shift="-1"') + field + iconButton(next, "right", 'data-action="date-step" data-shift="1"');
+  if (kind === "day" && allDays) return strip("<strong>Tüm kayıtlar</strong>", "");
+  if (kind === "day") {
+    const measured = measurementDate(reports[state.date] || {}, state.date);
+    return strip(`<strong>${esc(longDate(state.date))}</strong>${measured !== state.date ? `<span class="date-caption">Ölçüm günü · ${esc(shortDate(measured))}</span>` : ""}${reports[state.date] ? tag("Kayıtlı", "green") : ""}`,
+      steps("Önceki tarih", dateField("report-date", "Rapor tarihi", state.date), "Sonraki tarih") + (state.date !== today ? button("Bugün", { style: "plain", data: 'data-action="today"' }) : ""));
+  }
+  const bounds = currentBounds();
+  const recorded = periodDays().length;
+  const context = `<strong>${esc(periodLabel(bounds))}</strong>${recorded ? tag(`${recorded} kayıtlı gün`, "green") : ""}`;
+  const back = (label) => today < bounds[0] || today > bounds[1] ? button(label, { style: "plain", data: 'data-action="today"' }) : "";
+  if (kind === "week") return strip(context, steps("Önceki hafta", dateField("report-date", "Haftanın bir günü", state.date), "Sonraki hafta") + back("Bu hafta"));
+  if (kind === "month") return strip(context, steps("Önceki ay", dateField("report-month", "Rapor ayı", state.date.slice(0, 7), "month"), "Sonraki ay") + back("Bu ay"));
+  return strip(context, steps("Önceki aralık", rangeFields("range", bounds), "Sonraki aralık"));
+}
+function changePeriod(kind) {
+  if (!Object.hasOwn(periodNames, kind)) return;
+  if (kind === "range" && (state.period !== "day" || !state.range)) state.range = state.period === "day" ? [monthBounds(state.date)[0], state.date] : currentBounds();
+  state.period = kind;
+  render();
+  root.querySelector(`[data-period="${kind}"]`)?.focus();
+}
+function moveMonth(date, shift) {
+  const month = shiftMonth(date.slice(0, 7), shift);
+  return [`${month}-${date.slice(8)}`, monthBounds(`${month}-01`)[1]].sort()[0];
+}
+const moveRange = (range, shift) => range.map((date) => dayOffset(date, shift * periodLength(range)));
+function changeRange(edge, value, range) {
+  const [from, to] = range;
+  return edge === "from" ? [value, to < value ? value : to] : [from > value ? value : from, value];
+}
+function stepDate(shift) {
+  const kind = viewPeriod();
+  if (kind === "range") {
+    const next = moveRange(currentBounds(), shift);
+    if (!next.every(onlyDate)) return;
+    state.range = next;
+    render();
+  } else changeDate(kind === "month" ? moveMonth(state.date, shift) : dayOffset(state.date, shift * (kind === "week" ? 7 : 1)));
 }
 function demoStrip() {
   return isDemo() ? `<div class="demo-strip"><strong>Örnek veriler</strong><span>Kendi kayıtlarınız için Veri Girişi’ni açın.</span>${button("Örneği gizle", { style: "plain", data: 'data-action="hide-demo"' })}</div>` : "";
@@ -195,16 +257,23 @@ function metricStrip(report) {
   const sales = crmTotals(report).all.at(-1);
   const metrics = [
     { name: "Doğrulanan reklam harcaması", value: amount(n.spend), foot: adPlatformText(n), view: "advertising" },
-    { name: "Sosyal medya erişimi", value: count(n.reach), foot: `Etkileşim ${count(n.engagement)}${n.facebookViewers !== null ? ` · Facebook görüntüleyen ${count(n.facebookViewers)}` : ""}`, view: "socialReport" },
+    { name: "Sosyal medya erişimi", value: count(n.reach), foot: `Etkileşim ${count(n.engagement)}${n.facebookViewers !== null ? ` · Facebook görüntüleyen ${count(n.facebookViewers)}` : ""}${report.period?.socialDays ? ` · ${report.period.socialDays} günün kaydı` : ""}`, view: "socialReport" },
     { name: n.visits === null ? "Arama tıklamaları" : "Web sitesi oturumları", value: count(n.visits ?? n.searchClicks), foot: n.visits === null ? `Arama gösterimi ${count(n.searchImpressions)} · Oturum verisi bekleniyor` : `Arama tıklaması ${count(n.searchClicks)}`, view: "webReport" },
-    { name: "Toplam yeni lead", value: count(leads.all), foot: `${leads.other === null ? "" : `Reklamdan ${count(leads.ads)} · Diğer kaynaklar ${count(leads.other)} · `}Günün satışları ${count(sales)}`, view: "crmReport" }
+    { name: "Toplam yeni lead", value: count(leads.all), foot: `${leads.other === null ? "" : `Reklamdan ${count(leads.ads)} · Diğer kaynaklar ${count(leads.other)} · `}${forPeriod("Günün satışları", "Satış")} ${count(sales)}`, view: "crmReport" }
   ];
-  return `<div class="metric-strip" role="group" aria-label="Günlük toplamlar">${metrics.map((m) => {
+  return `<div class="metric-strip" role="group" aria-label="Toplamlar">${metrics.map((m) => {
     const content = `<span class="metric-label">${m.name}</span><span class="metric-value">${m.value}</span><span class="metric-foot">${m.foot}</span>`;
     return state.page === "overview" ? `<button type="button" class="metric" data-view="${m.view}">${content}</button>` : `<div class="metric">${content}</div>`;
   }).join("")}</div>`;
 }
 function weekTable(report) {
+  if (report.period) {
+    const days = periodDays().map((date) => {
+      const n = numbers(reports[date]);
+      return [esc(dateLabel(date, { day: "numeric", month: "short", weekday: "short" })), amount(n.spend), esc(adPlatformText(n))];
+    });
+    return `<section class="section ledger">${sectionHead("Gün gün", periodLabel(currentBounds()))}${table(["Ölçüm günü", "Harcama", "Platform sonuçları"], days, "Bu dönemde kayıtlı gün yok.", ["Toplam", amount(numbers(report).spend), esc(adPlatformText(numbers(report)))])}</section>`;
+  }
   const measured = measurementDate(report, state.date);
   const dates = Array.from({ length: 7 }, (_, index) => dayOffset(measured, -index));
   const rows = dates.map((date) => {
@@ -247,8 +316,8 @@ function dailySalesSection(report) {
   const sameSnapshot = snapshotDates.size === 1 && onlyDate(events[0]?.snapshotDate);
   const eventTotals = ["Toplam", count(total(events, "booked")), count(sameSnapshot ? total(events, "currentBooked") : null),
     sameSnapshot ? valueDate(events[0].snapshotDate) : "—", count(total(events, "sales")), kommoRevenue(total(events, "salesRevenue"))];
-  const eventTable = events.length ? `<h3>Event</h3>${table(["Huni", "Günün rezervasyonu", "Booked / Reservation toplamı", "Sayım tarihi", "Günün satışı", "Kommo satış değeri"], eventRows, "", eventTotals)}` : "";
-  return `<section class="section">${sectionHead("Günün satışları")}${table(["Kommo hesabı", "Günün satışı", "Kommo satış değeri"], accountRows, "", accountTotals)}${eventTable}</section>`;
+  const eventTable = events.length ? `<h3>Event</h3>${table(["Huni", forPeriod("Günün rezervasyonu", "Rezervasyon"), "Booked / Reservation toplamı", "Sayım tarihi", forPeriod("Günün satışı", "Satış"), "Kommo satış değeri"], eventRows, "", eventTotals)}` : "";
+  return `<section class="section">${sectionHead(forPeriod("Günün satışları", "Dönemin satışları"))}${table(["Kommo hesabı", forPeriod("Günün satışı", "Satış"), "Kommo satış değeri"], accountRows, "", accountTotals)}${eventTable}</section>`;
 }
 function companyTable(report) {
   const rows = companiesOf(report, true).map((name) => {
@@ -257,11 +326,12 @@ function companyTable(report) {
     const actions = actionsOf(companyReport, state.date);
     return [brandTitle(name), `${amount(n.spend)}${n.budget !== null ? `<small>Bütçe ${amount(n.budget)}</small>` : ""}`, esc(adPlatformText(n)), `${count(n.visits)}${n.searchClicks !== null ? `<small>${count(n.searchClicks)} arama tıklaması</small>` : ""}`, count(n.reach), actions.length ? tag(`${actions.length} açık`, actions[0].priority === "Kritik" ? "red" : "amber") : "—"];
   });
-  return table(["Şirket", "Reklam harcaması", "Platform sonuçları", "Site oturumu", "Sosyal erişim", "Takip"], rows, "Bu tarih için şirket kaydı bulunmuyor.");
+  return table(["Şirket", "Reklam harcaması", "Platform sonuçları", "Site oturumu", "Sosyal erişim", "Takip"], rows, `${forPeriod("Bu tarih", "Bu dönem")} için şirket kaydı bulunmuyor.`);
 }
+const periodTitle = () => ({ day: "Günlük", week: "Haftalık", month: "Aylık", range: "Dönemlik" })[viewPeriod()];
 function overview() {
   const report = currentReport();
-  return head("Günlük durum", "", button("Raporu Aç", { i: "document", data: 'data-view="report"' }) + button("Veri Girişi", { i: "plus", style: "primary", data: 'data-view="entry"' }))
+  return head(`${periodTitle()} durum`, "", button("Raporu Aç", { i: "document", data: 'data-view="report"' }) + button("Veri Girişi", { i: "plus", style: "primary", data: 'data-view="entry"' }))
     + dateStrip() + demoStrip() + metricStrip(report) + dailySalesSection(report)
     + `<div class="row overview-grid"><div class="col-lg-4 order-lg-2">${agenda(report)}</div><div class="col-lg-8 order-lg-1">${homeChannels(report)}<section class="section">${sectionHead("Şirket bazında")}${companyTable(report)}</section></div></div>`;
 }
@@ -417,14 +487,14 @@ function reportChannel(report, area, date) {
   const outside = records.map(([key, rows]) => [key, rows.filter((row) => !entries.some((entry) => belongsTo(row, entry)))]);
   const hasOutside = outside.some(([, rows]) => rows.length > 0);
   if (!entries.length && !hasOutside) {
-    return `<div class="report-empty"><p>Bu tarih için ${esc(channel.title.toLocaleLowerCase("tr-TR"))} kaydı yok.</p>${button("Bölümü Aç", { data: `data-view="${area}"` })}</div>`;
+    return `<div class="report-empty"><p>${forPeriod("Bu tarih", "Bu dönem")} için ${esc(channel.title.toLocaleLowerCase("tr-TR"))} kaydı yok.</p>${button("Bölümü Aç", { data: `data-view="${area}"` })}</div>`;
   }
   const entry = entries.find(({ id }) => id === state.reportEntity) || (state.reportEntity === "other" && hasOutside ? undefined : entries[0]);
   const options = entries.map((item) => {
     const label = area === "advertising" ? `${adMarketLabel(item.fixed.market)} · ${item.label} · ${item.fixed.account}` : item.label;
     return `<option value="${item.id}"${item === entry ? " selected" : ""}>${esc(label)}</option>`;
   }).join("") + (hasOutside ? `<option value="other"${!entry ? " selected" : ""}>Diğer kayıtlar</option>` : "");
-  const actions = entry ? channelAction("Veri Girişi", "entry", area, entry, channel.single) : button("Genel Kayıt Girişi", { data: `data-view="entry" data-legacy="yes" data-section="${channel.single}"` });
+  const actions = isPeriod() ? "" : entry ? channelAction("Veri Girişi", "entry", area, entry, channel.single) : button("Genel Kayıt Girişi", { data: `data-view="entry" data-legacy="yes" data-section="${channel.single}"` });
   const owner = entry?.owner && area === "advertising" ? rowNote(`Sorumlu · ${entry.owner}`) : "";
   const detail = entry ? `<h2 class="report-entity-heading">${brandTitle(entry.label, entry.fixed.company)}</h2>${owner}${channelViews[area].detail(report, entry, date)}` : outside.map(([key, rows]) => recordSection(key, rows)).join("");
   return `<div class="report-filter"><label for="report-entity"><span>${esc(channel.entity)}</span><select class="form-select" id="report-entity">${options}</select></label>${actions}</div><div class="report-reading">${detail}</div>`;
@@ -453,17 +523,17 @@ function reportPage() {
   const notes = managementNotes(report);
   const actions = button("Özeti Kopyala", { i: "copy", data: 'data-action="copy-report"' }) + button("Özeti Yazdır / PDF", { i: "print", style: "primary", data: 'data-action="print"' });
   const measured = measurementDate(report, state.date);
-  const sourceNote = `${longDate(state.date)}${measured !== state.date ? ` · Ölçüm günü ${shortDate(measured)}` : ""}${isDemo() ? " · Örnek rapor" : ""}`;
+  const sourceNote = isPeriod() ? `${periodLabel(currentBounds())} · ${periodDays().length} kayıtlı gün` : `${longDate(state.date)}${measured !== state.date ? ` · Ölçüm günü ${shortDate(measured)}` : ""}${isDemo() ? " · Örnek rapor" : ""}`;
   const summaries = channelSummaries(report, measured);
   const active = state.reportTab;
   const summaryActive = active === "summary";
   const panel = `id="report-panel" role="tabpanel" aria-labelledby="report-tab-${active}" tabindex="0"`;
   const tabs = Object.entries(reportTabs).map(([key, name]) => `<button id="report-tab-${key}" class="nav-link report-tab" type="button" role="tab" data-report-tab="${key}" aria-controls="report-panel" aria-selected="${active === key}" tabindex="${active === key ? 0 : -1}">${esc(name)}</button>`).join("");
   const body = summaryActive ? "" : active === "team" ? reportTeam(report) : reportChannel(report, active, measured);
-  return `<article class="report"><div class="report-brand">Günlük Yönetim · Şirketler grubu</div>${head("Günlük Yönetim Raporu", sourceNote, actions)}${dateStrip()}${demoStrip()}
+  return `<article class="report"><div class="report-brand">Günlük Yönetim · Şirketler grubu</div>${head(`${periodTitle()} Yönetim Raporu`, sourceNote, actions)}${dateStrip()}${demoStrip()}
   <div class="nav report-tabs" role="tablist" aria-label="Yönetim raporu bölümleri">${tabs}</div>
   <div class="report-summary${summaryActive ? "" : " report-print-only"}" ${summaryActive ? panel : ""}>${metricStrip(report)}${dailySalesSection(report)}
-  <section class="section">${sectionHead("Yönetici özeti")}${notes.length ? `<div class="summary-notes">${notes.map(([label, value]) => `<p><strong>${esc(label)}</strong> · ${esc(value)}</p>`).join("")}</div>` : `<div class="empty">Bu tarih için yönetici notu bulunmuyor.</div>`}</section>
+  <section class="section">${sectionHead("Yönetici özeti")}${notes.length ? `<div class="summary-notes">${notes.map(([label, value]) => `<p><strong>${esc(label)}</strong> · ${esc(value)}</p>`).join("")}</div>` : `<div class="empty">${forPeriod("Bu tarih", "Bu dönem")} için yönetici notu bulunmuyor.</div>`}</section>
   ${summaries.length ? summaries.map(([title, headers, rows]) => `<section class="section">${sectionHead(title)}${table(headers, rows.map((row) => row.map(esc)), "")}</section>`).join("") : `<section class="section">${sectionHead("Şirket bazında sonuçlar")}${companyTable(report)}</section>`}
   <section class="section" id="report-actions" tabindex="-1">${sectionHead("Açık aksiyonlar ve aksaklıklar")}${actionTable(report)}</section>
   <section class="section">${sectionHead("Toplantı kararları")}${meetingTable(report)}</section></div>
@@ -481,8 +551,8 @@ function textReport() {
   const n = numbers(report);
   const measured = measurementDate(report, state.date);
   const lines = [
-    `GÜNLÜK YÖNETİM RAPORU | ${longDate(state.date)}${isDemo() ? " | ÖRNEK" : ""}`,
-    `Ölçüm günü · ${shortDate(measured)}`,
+    `${`${periodTitle()} Yönetim Raporu`.toLocaleUpperCase("tr-TR")} | ${isPeriod() ? periodLabel(currentBounds()) : longDate(state.date)}${isDemo() ? " | ÖRNEK" : ""}`,
+    isPeriod() ? `${periodDays().length} kayıtlı gün` : `Ölçüm günü · ${shortDate(measured)}`,
     "",
     `Doğrulanan harcama ${amount(n.spend)} | ${adPlatformText(n)} | Site oturumu ${count(n.visits)} | Arama tıklaması ${count(n.searchClicks)} | Sosyal erişim ${count(n.reach)}`
   ];
@@ -513,13 +583,16 @@ function textReport() {
   return lines.join("\n");
 }
 function archive() {
-  const rows = Object.keys(reports).sort().reverse().map((date) => {
+  const dates = isPeriod() ? periodDays() : Object.keys(reports).sort();
+  const totals = [];
+  const rows = [...dates].reverse().map((date) => {
     const report = reports[date];
     const n = numbers(report);
     const leads = leadTotals(report).all ?? n.leads;
+    totals.push({ spend: n.spend, leads });
     return [esc(longDate(date)), count(companiesOf(report).length), amount(n.spend), count(leads), count(actionsOf(report, date).length), `<div class="inline-actions">${button("Raporu Aç", { data: `data-view="report" data-date="${date}"` })}${button("Düzenle", { style: "plain", data: `data-view="entry" data-date="${date}"` })}</div>`];
   });
-  return `${head("Rapor Arşivi", "Kaydedilen günleri açın veya düzenleyin.", button("Veri Girişi", { i: "plus", style: "primary", data: 'data-view="entry"' }))}<section class="section">${sectionHead("Kayıtlı raporlar", `${count(rows.length)} gün`)}${table(["Rapor tarihi", "Şirket", "Harcama", "Lead", "Açık aksiyon", "İşlemler"], rows, "Henüz kaydedilmiş rapor bulunmuyor.")}</section>`;
+  return `${head("Rapor Arşivi", "Kaydedilen günleri açın veya düzenleyin.", (isPeriod() && rows.length ? button("Dönem Raporunu Aç", { i: "document", data: 'data-view="report"' }) : "") + button("Veri Girişi", { i: "plus", style: "primary", data: 'data-view="entry"' }))}${dateStrip(true)}<section class="section">${sectionHead("Kayıtlı raporlar", `${count(rows.length)} gün`)}${table(["Rapor tarihi", "Şirket", "Harcama", "Lead", "Açık aksiyon", "İşlemler"], rows, isPeriod() ? "Bu dönemde kaydedilmiş rapor yok." : "Henüz kaydedilmiş rapor bulunmuyor.", rows.length > 1 ? ["Toplam", "", amount(sumValues(totals.map((row) => row.spend))), count(sumValues(totals.map((row) => row.leads))), "", ""] : null)}</section>`;
 }
 function backup() {
   return `${head("Yedekleme", "Rapor kayıtları bu tarayıcıda saklanır. Başka bir tarayıcıda açmak için yedek kullanın.")}
@@ -585,7 +658,10 @@ function go(page, destination) {
   if (page === "socialPlan" && destination.planBrand) {
     state.planBrand = destination.planBrand;
   }
-  if (destination.date && onlyDate(destination.date)) state.date = destination.date;
+  if (destination.date && onlyDate(destination.date)) {
+    state.date = destination.date;
+    state.period = "day";
+  }
   const requested = channelEntry(destination.area, destination.entity);
   state.scope = requested ? { area: destination.area, id: requested.id } : null;
   if (page === "entry") {
@@ -747,10 +823,11 @@ document.addEventListener("click", (event) => {
       if (state.menu) document.querySelector(".side-link")?.focus();
       break;
     case "date-step":
-      changeDate(dayOffset(state.date, Number(shift)));
+      stepDate(Number(shift));
       root.querySelector(`[data-shift="${shift}"]`)?.focus();
       break;
     case "today": changeDate(today); break;
+    case "period": changePeriod(button.dataset.period); break;
     case "hide-demo":
       state.hideDemo = true;
       try { localStorage.setItem(demoKey, "1"); } catch {
@@ -813,10 +890,25 @@ root.addEventListener("change", (event) => {
       return;
     }
   }
-  if (event.target.id === "report-date") changeDate(event.target.value);
-  if (event.target.id === "planner-month-input" && /^\d{4}-\d{2}$/.test(event.target.value)) {
-    state.planMonth = event.target.value;
+  const { id, value } = event.target;
+  if (id === "report-date") changeDate(value);
+  if (id === "report-month" && onlyDate(`${value}-01`)) changeDate([`${value}-${state.date.slice(8)}`, monthBounds(`${value}-01`)[1]].sort()[0]);
+  if (["range-from", "range-to"].includes(id) && onlyDate(value)) {
+    state.range = changeRange(id.slice(6), value, currentBounds());
     render();
+    document.getElementById(id)?.focus();
+  }
+  if (id === "planner-month-input" && /^\d{4}-\d{2}$/.test(value)) {
+    state.planMonth = value;
+    render();
+  }
+  if (id === "planner-date-input" && onlyDate(value)) {
+    state.planDate = value;
+    render();
+  }
+  if (["planner-from", "planner-to"].includes(id) && onlyDate(value)) {
+    changePlanRange(id.slice(8), value);
+    document.getElementById(id)?.focus();
   }
   if (event.target.id === "report-entity") {
     state.reportEntity = event.target.value;

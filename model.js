@@ -85,6 +85,30 @@ const notNull = (values) => values.filter((value) => value !== null);
 const sumValues = (values) => notNull(values).length ? notNull(values).reduce((sum, value) => sum + value, 0) : null;
 const rowNumber = (row, field) => isSet(row[field]) ? Number(row[field]) : null;
 const costPerLead = (spend, leads) => spend !== null && leads > 0 ? spend / leads : null;
+// Dönem görünümü: gün, hafta (pazartesi–pazar), ay veya seçilen iki tarih arası.
+const periodNames = { day: "Günlük", week: "Haftalık", month: "Aylık", range: "Tarih aralığı" };
+const monthBounds = (key) => {
+  const first = `${key.slice(0, 7)}-01`;
+  return [first, dayOffset(`${dayOffset(first, 31).slice(0, 7)}-01`, -1)];
+};
+function periodBounds(kind, date, range) {
+  if (kind === "week") {
+    const monday = dayOffset(date, -((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
+    return [monday, dayOffset(monday, 6)];
+  }
+  if (kind === "month") return monthBounds(date);
+  if (kind === "range" && range) return [...range].sort();
+  return [date, date];
+}
+function periodLabel([from, to]) {
+  if (from === to) return longDate(from);
+  const [first, last] = monthBounds(from);
+  if (from === first && to === last) return dateLabel(from, { month: "long", year: "numeric" });
+  const start = from.slice(0, 7) === to.slice(0, 7) ? { day: "numeric" } : from.slice(0, 4) === to.slice(0, 4) ? { day: "numeric", month: "long" } : { day: "numeric", month: "long", year: "numeric" };
+  return `${dateLabel(from, start)} – ${dateLabel(to, { day: "numeric", month: "long", year: "numeric" })}`;
+}
+const periodLength = ([from, to]) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+const inReport = (report, value, date) => report.period ? value >= report.period.from && value <= report.period.to : value === date;
 const measurementDate = (report, date) => report.dataDate || (report.savedAt ? dayOffset(date, -1) : date);
 function validLink(value) {
   try {
@@ -168,8 +192,9 @@ function platformConversions(accounts, campaigns) {
     .filter((row) => rowConversions(row) !== null && isSet(row.spend));
   return {
     total: accountTotal ?? sumConversions(campaigns),
-    costed: sumConversions(comparable),
-    spend: total(comparable, "spend"),
+    // Dönem raporunda maliyet, yalnızca dönüşümü ölçülen günlerin harcamasıyla hesaplanır.
+    costed: sumValues(comparable.map((row) => rowNumber(row, "costedConversions") ?? rowConversions(row))),
+    spend: sumValues(comparable.map((row) => rowNumber(row, "costedSpend") ?? rowNumber(row, "spend"))),
     ...Object.fromEntries(Object.keys(adResultFields).map((key) => [key, total(accounts, key) ?? total(campaigns, key)]))
   };
 }
@@ -192,6 +217,8 @@ function adMetrics(accountRows, campaignRows) {
     googleWhatsApp: google.whatsapp,
     googleCalls: google.calls,
     googleOffers: google.offers,
+    googleUntyped: total(googleAccounts, "untyped"),
+    metaUntyped: total(metaAccounts, "untyped"),
     metaConversions: meta.total,
     metaForms: meta.forms,
     metaWhatsApp: meta.whatsapp,
@@ -206,7 +233,7 @@ function adMetrics(accountRows, campaignRows) {
   };
 }
 function adTotals(rows) {
-  const fields = ["spend", "leads", "conversions", "googleConversions", "googleForms", "googleWhatsApp", "googleCalls", "googleOffers", "metaConversions", "metaForms", "metaWhatsApp", "metaCalls", "metaOffers", "metaMessages", "metaApplications", "conversionSpend", "costedConversions"];
+  const fields = ["spend", "leads", "conversions", "googleConversions", "googleForms", "googleWhatsApp", "googleCalls", "googleOffers", "googleUntyped", "metaUntyped", "metaConversions", "metaForms", "metaWhatsApp", "metaCalls", "metaOffers", "metaMessages", "metaApplications", "conversionSpend", "costedConversions"];
   return Object.fromEntries(fields.map((key) => [key, sumValues(rows.map((row) => row[key] ?? null))]));
 }
 function crmMetrics(rows) {
@@ -218,6 +245,7 @@ function crmMetrics(rows) {
   return { ...bySource, unknown, leads: entered ?? sumValues([classified, unknown]), converted: total(rows, "converted"), offers: total(rows, "offers"), sales: total(rows, "sales"), salesRevenue: total(rows, "salesRevenue") };
 }
 function publishedCount(report, entry, date) {
+  if (report.period) return report.period.published.get(entry.id) ?? null;
   const rows = channelRows(report, "posts", entry);
   return total(channelRows(report, "social", entry), "published") ?? (rows.length ? rows.filter((row) => row.publishedDate === date).length : null);
 }
@@ -241,7 +269,7 @@ function numbers(report) {
   const sourceTotals = groupRows(report, "traffic").filter((row) => !hasVisitTotal.has(siteKey(row)));
   return {
     ...advertising, budget: sumValues(adRows.map((row) => row.budget)),
-    crm: total(accounts, "crm"), matchLeads: total(comparable, "leads"), matchCrm: total(comparable, "crm"),
+    crm: total(accounts, "crm"), matchLeads: report.period ? report.period.matchLeads : total(comparable, "leads"), matchCrm: report.period ? report.period.matchCrm : total(comparable, "crm"),
     visits: sumValues([total(sites, "visits"), total(sourceTotals, "visits")]),
     searchClicks: total(sites, "clicks"), searchImpressions: total(sites, "impressions"),
     reach: total(groupRows(report, "social"), "reach"), engagement: total(groupRows(report, "social"), "engagement"),

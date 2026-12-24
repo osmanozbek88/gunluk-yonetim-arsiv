@@ -15,19 +15,41 @@ function shiftMonth(ym, delta) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-function monthGridDates(ym) {
-  const [y, m] = ym.split("-").map(Number);
-  const first = new Date(Date.UTC(y, m - 1, 1, 12));
-  const last = new Date(Date.UTC(y, m, 0, 12));
-  const startOffset = (first.getUTCDay() + 6) % 7; // Monday = 0
-  const endOffset = (7 - ((last.getUTCDay() + 6) % 7) - 1 + 7) % 7;
-  const totalDays = startOffset + last.getUTCDate() + endOffset;
-  const dates = [];
-  for (let i = 0; i < totalDays; i++) {
-    const d = new Date(Date.UTC(y, m - 1, 1 - startOffset + i, 12));
-    dates.push(d.toISOString().slice(0, 10));
+// Takvim her zaman pazartesiden pazara tam haftalar gösterir.
+function calendarDates([from, to]) {
+  const start = periodBounds("week", from)[0];
+  return Array.from({ length: periodLength([start, periodBounds("week", to)[1]]) }, (_, index) => dayOffset(start, index));
+}
+
+const planViews = { week: "Haftalık", month: "Aylık", range: "Tarih aralığı" };
+const planRangeLimit = 92;
+function planBounds() {
+  return state.planView === "month" ? monthBounds(`${state.planMonth || today.slice(0, 7)}-01`) : periodBounds(state.planView, state.planDate, state.planRange);
+}
+function changePlanView(view) {
+  if (!Object.hasOwn(planViews, view) || view === state.planView) return;
+  const [from, to] = planBounds();
+  if (view === "range") state.planRange = [from, to];
+  else if (view === "month") state.planMonth = from.slice(0, 7);
+  else state.planDate = today >= from && today <= to ? today : from;
+  state.planView = view;
+  render();
+}
+function changePlanRange(edge, value) {
+  let [from, to] = changeRange(edge, value, planBounds());
+  if (periodLength([from, to]) > planRangeLimit) {
+    if (edge === "from") to = dayOffset(from, planRangeLimit - 1);
+    else from = dayOffset(to, 1 - planRangeLimit);
+    toast("Takvim en çok 3 ay gösterir, aralık kısaltıldı.");
   }
-  return dates;
+  state.planRange = [from, to];
+  render();
+}
+function stepPlan(shift) {
+  if (state.planView === "month") state.planMonth = shiftMonth(state.planMonth || today.slice(0, 7), shift);
+  else if (state.planView === "week") state.planDate = dayOffset(state.planDate, 7 * shift);
+  else state.planRange = moveRange(planBounds(), shift);
+  render();
 }
 
 function reportForCalendarDate(date) {
@@ -70,16 +92,16 @@ function planItemsFor(brandId, date) {
   return socialPlans[brandId]?.[date] || [];
 }
 
-function countBrandMonthItems(brandId, ym) {
+function countBrandItems(brandId, [from, to]) {
   const byDate = socialPlans[brandId] || {};
   let totalItems = 0;
   for (const [date, items] of Object.entries(byDate)) {
-    if (date.startsWith(`${ym}-`)) totalItems += items.length;
+    if (date >= from && date <= to) totalItems += items.length;
   }
   return totalItems;
 }
 
-function monthSummaryForBrand(brandId, ym) {
+function planSummaryForBrand(brandId, [from, to]) {
   const byDate = socialPlans[brandId] || {};
   let publishTotal = 0;
   let publishedDone = 0;
@@ -87,7 +109,7 @@ function monthSummaryForBrand(brandId, ym) {
   let prepDone = 0;
   let specialTotal = 0;
   for (const [date, items] of Object.entries(byDate)) {
-    if (!date.startsWith(`${ym}-`)) continue;
+    if (date < from || date > to) continue;
     for (const item of items) {
       if (item.kind === "prep") {
         prepTotal++;
@@ -100,8 +122,7 @@ function monthSummaryForBrand(brandId, ym) {
       }
     }
   }
-  const [y, m] = ym.split("-").map(Number);
-  const daysInMonth = new Date(Date.UTC(y, m, 0, 12)).getUTCDate();
+  const dayCount = periodLength([from, to]);
   let igReach = 0;
   let hasIgReach = false;
   let fbViewers = 0;
@@ -109,9 +130,8 @@ function monthSummaryForBrand(brandId, ym) {
   let totalEng = 0;
   let hasEng = false;
   let statDays = 0;
-  for (let day = 1; day <= daysInMonth; day++) {
-    const d = `${ym}-${String(day).padStart(2, "0")}`;
-    const st = socialStatsForBrandDate(brandId, d);
+  for (let day = 0; day < dayCount; day++) {
+    const st = socialStatsForBrandDate(brandId, dayOffset(from, day));
     if (!st.hasAny) continue;
     statDays++;
     if (st.instagram?.reach !== null && st.instagram?.reach !== undefined) { igReach += st.instagram.reach; hasIgReach = true; }
@@ -119,7 +139,7 @@ function monthSummaryForBrand(brandId, ym) {
     if (st.facebook?.viewers !== null && st.facebook?.viewers !== undefined) { fbViewers += st.facebook.viewers; hasFbViewers = true; }
     if (st.facebook?.engagement !== null && st.facebook?.engagement !== undefined) { totalEng += st.facebook.engagement; hasEng = true; }
   }
-  const storyDays = (socialGoals[brandId]?.storyDays || []).filter((d) => d.startsWith(`${ym}-`));
+  const storyDays = (socialGoals[brandId]?.storyDays || []).filter((date) => date >= from && date <= to);
   return {
     publishTotal,
     publishedDone,
@@ -127,7 +147,7 @@ function monthSummaryForBrand(brandId, ym) {
     prepDone,
     specialTotal,
     storyDone: storyDays.length,
-    daysInMonth,
+    dayCount,
     igReach: hasIgReach ? igReach : null,
     fbViewers: hasFbViewers ? fbViewers : null,
     totalEng: hasEng ? totalEng : null,
@@ -147,16 +167,17 @@ function defaultPlanForm(kind = "publish") {
   };
 }
 
-function plannerInfographic(brandId, ym) {
-  const s = monthSummaryForBrand(brandId, ym);
-  return `<section class="ad-infographic planner-infographic" aria-label="Aylık sosyal medya özeti">
+function plannerInfographic(brandId, bounds) {
+  const s = planSummaryForBrand(brandId, bounds);
+  const owner = { week: "Haftanın", month: "Ayın", range: "Dönemin" }[state.planView];
+  return `<section class="ad-infographic planner-infographic" aria-label="Sosyal medya özeti">
     <div class="ad-info-step">
       <div class="ad-info-top">
         <span class="ad-info-icon">${icon("calendar")}</span>
-        <span class="ad-info-kicker">Ayın Paylaşımları</span>
+        <span class="ad-info-kicker">${owner} Paylaşımları</span>
       </div>
       <div class="ad-info-value">${esc(count(s.publishTotal))}</div>
-      <p class="ad-info-phrase">${s.publishTotal ? `${esc(count(s.publishedDone))} paylaşıldı · ${esc(count(s.publishTotal - s.publishedDone))} planlı` : "Henüz paylaşım planlanmadı"}${s.specialTotal ? ` · ${esc(count(s.specialTotal))} özel gün` : ""} · Story ${esc(count(s.storyDone))}/${esc(count(s.daysInMonth))}</p>
+      <p class="ad-info-phrase">${s.publishTotal ? `${esc(count(s.publishedDone))} paylaşıldı · ${esc(count(s.publishTotal - s.publishedDone))} planlı` : "Henüz paylaşım planlanmadı"}${s.specialTotal ? ` · ${esc(count(s.specialTotal))} özel gün` : ""} · Story ${esc(count(s.storyDone))}/${esc(count(s.dayCount))}</p>
     </div>
     <div class="ad-info-step">
       <div class="ad-info-top">
@@ -172,7 +193,7 @@ function plannerInfographic(brandId, ym) {
         <span class="ad-info-kicker">Instagram Erişimi</span>
       </div>
       <div class="ad-info-value">${esc(count(s.igReach))}</div>
-      <p class="ad-info-phrase">${s.statDays ? `${esc(count(s.statDays))} günlük istatistik işlendi` : "Bu ay istatistik verisi yok"}</p>
+      <p class="ad-info-phrase">${s.statDays ? `${esc(count(s.statDays))} günlük istatistik işlendi` : `${{ week: "Bu hafta", month: "Bu ay", range: "Bu dönemde" }[state.planView]} istatistik verisi yok`}</p>
     </div>
     <div class="ad-info-step">
       <div class="ad-info-top">
@@ -185,12 +206,12 @@ function plannerInfographic(brandId, ym) {
   </section>`;
 }
 
-function plannerBrandSelector(activeBrandId, ym) {
+function plannerBrandSelector(activeBrandId, bounds) {
   const pills = socialNames.map((name) => {
     const id = channelKey(name);
     const active = id === activeBrandId;
     const logo = brandLogos[companyKey(name)];
-    const itemCount = countBrandMonthItems(id, ym);
+    const itemCount = countBrandItems(id, bounds);
     const brandOwner = socialGoals[id]?.owner || "";
     const shortOwner = brandOwner && !/henüz açılmadı/i.test(brandOwner) ? brandOwner.replace(/\s*\([^)]*\)/g, "") : "";
     return `<button type="button" class="planner-brand-pill${active ? " active" : ""}${/henüz açılmadı/i.test(brandOwner) ? " is-pending" : ""}" data-plan-action="select-brand" data-plan-brand="${esc(id)}" aria-pressed="${active}" title="${esc(brandOwner ? `${name} · ${brandOwner}` : name)}">
@@ -318,13 +339,14 @@ function plannerGoalsSection(brandId, brandName) {
 function socialPlanPage() {
   const brandId = state.planBrand || channelKey(socialNames[0]);
   const brandName = plannerBrandName(brandId);
-  const ym = state.planMonth || (state.date || today).slice(0, 7);
+  const bounds = planBounds();
+  const view = state.planView;
   const filter = state.planFilter || "all";
-  const dates = monthGridDates(ym);
+  const dates = calendarDates(bounds);
   const weekdays = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 
   const cells = dates.map((cellDate) => {
-    const inMonth = cellDate.startsWith(`${ym}-`);
+    const inView = cellDate >= bounds[0] && cellDate <= bounds[1];
     const isToday = cellDate === today;
     const isPast = cellDate < today;
     const dayNum = Number(cellDate.slice(8, 10));
@@ -336,7 +358,7 @@ function socialPlanPage() {
     const stats = socialStatsForBrandDate(brandId, cellDate);
     const classes = [
       "planner-cell",
-      !inMonth ? "is-outside" : "",
+      !inView ? "is-outside" : "",
       isToday ? "is-today" : "",
       isPast ? "is-past" : "is-future",
       stats.hasAny ? "has-stats" : ""
@@ -347,7 +369,7 @@ function socialPlanPage() {
     return `<div class="${classes}" data-cell-date="${cellDate}">
       <div class="planner-cell-head">
         <button type="button" class="planner-day-trigger" data-plan-action="open-day" data-plan-date="${cellDate}">
-          <span class="planner-day-num">${dayNum}${!inMonth ? `<small>${esc(shortDate(cellDate).split(" ")[1] || "")}</small>` : ""}</span>
+          <span class="planner-day-num">${dayNum}${!inView || view !== "month" ? `<small>${esc(shortDate(cellDate).split(" ")[1] || "")}</small>` : ""}</span>
           ${isToday ? '<span class="planner-today-tag">Bugün</span>' : ""}
         </button>
         <div class="planner-cell-tools">
@@ -369,24 +391,30 @@ function socialPlanPage() {
     ["special", "Özel Günler"]
   ].map(([key, label]) => `<button type="button" class="planner-filter-btn${filter === key ? " active" : ""}" data-plan-action="set-filter" data-plan-filter="${key}" aria-pressed="${filter === key}">${label}</button>`).join("");
 
-  return head("Sosyal Medya Planı", "Aylık paylaşım ve hazırlık takvimi · Geçmiş gün istatistikleri otomatik çekilir",
+  const title = view === "month" ? plannerMonthTitle(bounds[0].slice(0, 7)) : periodLabel(bounds);
+  const stepName = { week: "hafta", month: "ay", range: "aralık" }[view];
+  const field = view === "month"
+    ? `<label class="visually-hidden" for="planner-month-input">Ay seçin</label><input class="form-control planner-month-input" id="planner-month-input" type="month" value="${esc(bounds[0].slice(0, 7))}">`
+    : view === "week" ? dateField("planner-date-input", "Haftanın bir günü", state.planDate) : rangeFields("planner", bounds);
+  const backToday = view !== "range" && (today < bounds[0] || today > bounds[1]) ? button(view === "week" ? "Bu Hafta" : "Bu Ay", { style: "plain", data: 'data-plan-action="plan-today"' }) : "";
+  return head("Sosyal Medya Planı", "Paylaşım ve hazırlık takvimi · Geçmiş gün istatistikleri otomatik çekilir",
     button("Sosyal Medya İstatistikleri", { i: "signal", data: `data-view="socialReport" data-area="socialReport" data-entity="${esc(brandId)}"` }))
-    + plannerBrandSelector(brandId, ym)
-    + plannerInfographic(brandId, ym)
+    + plannerBrandSelector(brandId, bounds)
+    + plannerInfographic(brandId, bounds)
     + plannerGoalsSection(brandId, brandName)
     + `<div class="planner-toolbar">
         <div class="planner-toolbar-left">
           <div class="planner-active-brand">${brandLogoOnly(brandName)}<div class="planner-active-meta"><span class="planner-active-sub">${esc(brandName)}</span>${socialGoals[brandId]?.owner ? `<span class="planner-active-owner">${esc(socialGoals[brandId].owner)}</span>` : ""}</div></div>
           <div class="planner-month-nav">
-            ${iconButton("Önceki ay", "left", 'data-plan-action="month-step" data-shift="-1"')}
-            <strong class="planner-month-label">${esc(plannerMonthTitle(ym))}</strong>
-            ${iconButton("Sonraki ay", "right", 'data-plan-action="month-step" data-shift="1"')}
-            <label class="visually-hidden" for="planner-month-input">Ay seçin</label>
-            <input class="form-control planner-month-input" id="planner-month-input" type="month" value="${esc(ym)}">
-            ${ym !== today.slice(0, 7) ? button("Bu Ay", { style: "plain", data: 'data-plan-action="month-today"' }) : ""}
+            ${iconButton(`Önceki ${stepName}`, "left", 'data-plan-action="plan-step" data-shift="-1"')}
+            <strong class="planner-month-label">${esc(title)}</strong>
+            ${iconButton(`Sonraki ${stepName}`, "right", 'data-plan-action="plan-step" data-shift="1"')}
+            ${field}
+            ${backToday}
           </div>
         </div>
         <div class="planner-toolbar-right">
+          ${periodSwitch(view, (key) => `data-plan-action="set-view" data-plan-view="${key}"`, planViews)}
           <div class="planner-filter-group" role="group" aria-label="İçerik filtresi">${filterButtons}</div>
         </div>
       </div>`
@@ -397,7 +425,7 @@ function socialPlanPage() {
         <span class="planner-legend-item"><i class="dot story"></i>Günlük Zorunlu Story (tıklayarak ✓ işaretle)</span>
         <span class="planner-legend-item"><i class="dot stats"></i>Geçmiş Gün İstatistikleri</span>
       </div>`
-    + `<section class="planner-calendar-wrap" aria-label="${esc(brandName)} ${esc(plannerMonthTitle(ym))} takvimi">
+    + `<section class="planner-calendar-wrap" aria-label="${esc(brandName)} ${esc(title)} takvimi">
         <div class="planner-weekdays">${weekdays.map((day) => `<div>${day}</div>`).join("")}</div>
         <div class="planner-grid">${cells}</div>
       </section>`;
@@ -814,13 +842,16 @@ function handlePlannerAction(button) {
       }, added ? `${shortDate(date)} · Günlük Story tamamlandı.` : `${shortDate(date)} · Story işareti kaldırıldı.`);
       return true;
     }
-    case "month-step":
-      state.planMonth = shiftMonth(state.planMonth || today.slice(0, 7), Number(button.dataset.shift || 0));
+    case "plan-step":
+      stepPlan(Number(button.dataset.shift || 0));
+      return true;
+    case "plan-today":
+      state.planMonth = today.slice(0, 7);
+      state.planDate = today;
       render();
       return true;
-    case "month-today":
-      state.planMonth = today.slice(0, 7);
-      render();
+    case "set-view":
+      changePlanView(button.dataset.planView);
       return true;
     case "set-filter":
       state.planFilter = button.dataset.planFilter || "all";

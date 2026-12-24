@@ -63,6 +63,11 @@ main { min-width: 0; padding-top: clamp(1.5rem, 3vw, 2.55rem); padding-bottom: 3
 .date-caption { color: var(--muted); }
 .date-controls { gap: .28rem; }
 .date-input.form-control { width: auto; padding: .3rem .43rem; min-height: 2.18rem; }
+.date-strip { flex-wrap: wrap; }
+.date-context { flex: 1 1 15rem; }
+.date-strip .date-controls { justify-content: flex-end; }
+.date-strip .date-controls:empty { display: none; }
+.period-switch { flex-wrap: wrap; }
 .tag { border-radius: 1px; font-size: .75rem; line-height: 1.25; padding: .26rem .4rem; font-weight: 700; }
 .tag.green { background: #dfe9dd; color: #245031; }
 .tag.amber { background: #f3e5bd; color: var(--amber); }
@@ -266,6 +271,7 @@ button.metric:focus-visible { z-index: 1; outline-offset: -3px; }
 .ad-detail-name { display: block; font-weight: 600; color: #23352b; }
 .ad-detail-meta { display: block; font-size: .71rem; color: #5b6e62; margin-top: .12rem; }
 .ad-detail-note { display: block; font-size: .7rem; color: #6c7d72; margin-top: .14rem; font-style: italic; }
+.ad-card-note { margin: .55rem 1.05rem 0; font-size: .82rem; color: var(--muted); }
 .ad-tr-note { margin-top: .75rem; padding: .56rem .95rem; border-radius: 7px; background: #f2f5f0; border: 1px solid #dfe6dd; display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .85rem; font-size: .82rem; color: var(--muted); }
 .ad-tr-label { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #4e6155; flex-shrink: 0; }
 .ad-tr-items { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; min-width: 0; }
@@ -378,6 +384,7 @@ dialog form { margin-top: .6rem; }
 .planner-goal-edit-row { display: grid; grid-template-columns: 9.5rem 7.8rem minmax(11rem, 1fr) minmax(13rem, 1.35fr) auto; gap: .45rem; align-items: center; }
 
 .planner-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; padding: .85rem 1.05rem; margin-bottom: .75rem; border-radius: 10px; background: var(--white); border: 1px solid #d7dfd6; }
+.planner-toolbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .planner-toolbar-left { display: flex; flex-wrap: wrap; align-items: center; gap: .85rem 1.4rem; }
 .planner-active-brand { display: inline-flex; align-items: center; gap: .65rem; padding-right: 1rem; border-right: 1px solid #dfe6dd; }
 .planner-active-brand .brand-logo-only { height: 1.95rem; max-width: 9rem; }
@@ -584,6 +591,8 @@ dialog form { margin-top: .6rem; }
   .masthead-inner { gap: .7rem; }
   .masthead-status { display: none; }
   .date-strip { align-items: flex-start; flex-direction: column; }
+  .date-context { flex: none; }
+  .date-strip .date-controls { justify-content: flex-start; }
   .demo-strip .button { margin-left: 0; }
   .table th, .table td { padding-inline: .5rem; }
   .post-record { flex-direction: column; gap: .65rem; }
