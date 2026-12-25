@@ -452,11 +452,18 @@ function cleanGroupLeads(input) {
   return input.filter((row) => row && typeof row === "object" && isSet(row.company) && isSet(row.account) && isSet(row.adGroup) && isSet(row.leads) && Number.isInteger(Number(row.leads)) && Number(row.leads) >= 0)
     .map((row) => ({ company: normalize(row.company), account: normalize(row.account), market: normalize(row.market || "Yurtdışı"), adGroup: normalize(row.adGroup), leads: String(Number(row.leads)) }));
 }
+const leadSourceGroups = { meta: "Meta’dan gelenler", message: "Instagram ve Facebook mesajları", other: "Meta dışından gelenler" };
+function cleanLeadSources(input) {
+  if (!Array.isArray(input)) return [];
+  return input.filter((row) => row && typeof row === "object" && isSet(row.company) && isSet(row.source) && Object.hasOwn(leadSourceGroups, row.group) && isSet(row.leads) && Number.isInteger(Number(row.leads)) && Number(row.leads) >= 0)
+    .map((row) => ({ company: normalize(row.company), group: row.group, source: normalize(row.source), leads: String(Number(row.leads)) }));
+}
 function sanitizeReports(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Geçersiz kayıt dosyası.");
   return Object.fromEntries(Object.entries(input).filter(([key, row]) => onlyDate(key) && row && typeof row === "object" && !Array.isArray(row)).map(([key, row]) => [key, {
     ...blankReport(), ...Object.fromEntries(rowKeys.map((section) => [section, cleanRows(section, row[section])])),
     adGroupLeads: cleanGroupLeads(row.adGroupLeads),
+    leadSources: cleanLeadSources(row.leadSources),
     summary: cleanRows("summary", [row.summary])[0] || {}, savedAt: typeof row.savedAt === "string" ? row.savedAt : "",
     dataDate: onlyDate(row.dataDate) ? row.dataDate : ""
   }]));

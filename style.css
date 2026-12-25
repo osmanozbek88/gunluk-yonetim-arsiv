@@ -271,6 +271,9 @@ button.metric:focus-visible { z-index: 1; outline-offset: -3px; }
 .ad-detail-name { display: block; font-weight: 600; color: #23352b; }
 .ad-detail-meta { display: block; font-size: .71rem; color: #5b6e62; margin-top: .12rem; }
 .ad-detail-note { display: block; font-size: .7rem; color: #6c7d72; margin-top: .14rem; font-style: italic; }
+.source-group { font-weight: 700; }
+.source-item { font-weight: 400; }
+.lead-sources th .source-item { padding-left: 1.1rem; }
 .ad-card-note { margin: .55rem 1.05rem 0; font-size: .82rem; color: var(--muted); }
 .ad-tr-note { margin-top: .75rem; padding: .56rem .95rem; border-radius: 7px; background: #f2f5f0; border: 1px solid #dfe6dd; display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .85rem; font-size: .82rem; color: var(--muted); }
 .ad-tr-label { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #4e6155; flex-shrink: 0; }

@@ -673,6 +673,24 @@ function crmTotals(report) {
     all: ["Toplam", sum("leads", event), sum("meta", event), sum("google"), sum("organic"), sum("unknown"), sum("offers"), sum("sales", eventSales)]
   };
 }
+// Lead'in nereden geldiği: Meta, mesajlar ve Meta dışı. Satırları kommo-cek.cjs hazırlar.
+function leadSourceSection(report, { entry, metrics }) {
+  const own = (report.leadSources || []).filter((row) => channelKey(row.company) === channelKey(entry.fixed.company));
+  if (!own.length) return "";
+  const counted = total(own, "leads");
+  const all = metrics.leads ?? counted;
+  const share = (value) => all > 0 ? `%${numberFormat.format(Math.round((value / all) * 1000) / 10)}` : "—";
+  const line = (name, value, cls) => [`<span class="${cls}">${esc(name)}</span>`, `<span class="${cls}">${esc(count(value))}</span>`, `<span class="${cls}">${esc(share(value))}</span>`];
+  const rows = Object.entries(leadSourceGroups).flatMap(([group, title]) => {
+    const list = own.filter((row) => row.group === group).sort((a, b) => Number(b.leads) - Number(a.leads));
+    return list.length ? [line(title, total(list, "leads"), "source-group"), ...list.map((row) => line(row.source, Number(row.leads), "source-item"))] : [];
+  });
+  // Rapor yazıldıktan sonra Kommo'da değişen kayıtlar ayrı satırda durur; toplam, "Yeni lead" sayısıyla aynı kalır.
+  const changed = all - counted;
+  if (changed) rows.push(line("Sonradan değişen kayıt", changed, "source-group"));
+  const note = `TRASH hariç. Meta; form etiketi, kayıt numarası ve reklam iziyle ayrılır, bu yüzden kaynak alanına göre sayılan “Meta” sütunundan farklı olabilir.${changed ? " Sonradan değişen kayıt, rapor yazıldıktan sonra Kommo’da silinen, taşınan veya eklenen lead’lerin farkıdır." : ""}`;
+  return `<section class="section lead-sources">${sectionHead(`${entry.label} · Lead kaynakları`, note)}${table(["Kaynak", "Lead", "Pay"], rows, "", ["Toplam", esc(count(all)), esc(share(all))])}</section>`;
+}
 function crmOverview(report) {
   const totals = crmTotals(report);
   const line = ([name, ...values]) => [name, ...values.map(count)];
@@ -680,7 +698,7 @@ function crmOverview(report) {
     const n = row.metrics;
     return [entityLink("crmReport", row.entry), count(n.leads), count(n.meta), count(n.google), count(n.organic), count(n.unknown), count(n.offers), count(n.sales), row.recorded ? count(row.open) : "—", ...editCell("crmReport", row.entry)];
   });
-  return `<section class="section">${sectionHead("Kommo hesapları")}${table(["Hesap", "Yeni lead", "Meta", "Google Ads", "Organik", "Belirsiz", forPeriod("Günün teklifi", "Teklif"), forPeriod("Günün satışı", "Satış"), "Açık bulgu", ...editHeader()], totals.event ? [...rows, [...line(totals.event), "—", ...editHeader().map(() => "")]] : rows, "", [...line(totals.all), count(sumValues(crmRows(report).filter((row) => row.recorded).map((row) => row.open))), ...editHeader().map(() => "")])}</section>`;
+  return `<section class="section">${sectionHead("Kommo hesapları")}${table(["Hesap", "Yeni lead", "Meta", "Google Ads", "Organik", "Belirsiz", forPeriod("Günün teklifi", "Teklif"), forPeriod("Günün satışı", "Satış"), "Açık bulgu", ...editHeader()], totals.event ? [...rows, [...line(totals.event), "—", ...editHeader().map(() => "")]] : rows, "", [...line(totals.all), count(sumValues(crmRows(report).filter((row) => row.recorded).map((row) => row.open))), ...editHeader().map(() => "")])}</section>${crmRows(report).map((row) => leadSourceSection(report, row)).join("")}`;
 }
 function crmDetail(report, entry) {
   const area = "crmReport";
@@ -692,7 +710,7 @@ function crmDetail(report, entry) {
     dash(row.issue), row.url ? externalLink(row.url, row.record || "Kaydı aç") : dash(row.record), dash(row.owner), statTag(row.priority), statTag(row.status), dash(row.note)
   ]), noDayRecord("hata veya takip notu girilmedi."));
   const check = base[0]?.audit ? `<p class="channel-note">Kayıt kontrolü · ${esc(base[0].audit)}</p>` : "";
-  return detailSection(area, entry, "kommo", summary + rowNote(base[0]?.note)) + detailSection(area, entry, "stages", stageList)
+  return detailSection(area, entry, "kommo", summary + rowNote(base[0]?.note)) + leadSourceSection(report, { entry, metrics: n }) + detailSection(area, entry, "stages", stageList)
     + detailSection(area, entry, "crmFindings", check + table(["Kontrol konusu", "Açık bulgu"], issueCounts, "") + `<div class="finding-list">${findingTable}</div>`);
 }
 
@@ -794,6 +812,11 @@ function periodSites(days) {
   }
   return [...sites.values()].map((rows) => ({ ...lastFields(rows, ["company", "site", "publish", "status", "form"]), ...sumFields(rows, ["visits", "impressions", "clicks", "aiImpressions", "aiClicks"]) }));
 }
+function periodSources(days) {
+  const found = new Map();
+  for (const [, report] of days) for (const row of report.leadSources || []) addTo(found, JSON.stringify([channelKey(row.company), row.group, row.source]), row);
+  return [...found.values()].map((rows) => ({ ...rows[0], leads: total(rows, "leads") }));
+}
 function combineReports(days, [from, to]) {
   const collect = (key, fields) => {
     const found = new Map();
@@ -808,7 +831,7 @@ function combineReports(days, [from, to]) {
   const [all, fromAds, event] = ["all", "ads", "event"].map((key) => sumValues(dailyLeads.map((item) => item[key])));
   const notes = (key) => days.filter(([, report]) => report.summary[key]).map(([date, report]) => `${shortDate(date)}: ${report.summary[key]}`).join("\n");
   return {
-    ...blankReport(), adGroupLeads: [], accounts, ads, sites: periodSites(days),
+    ...blankReport(), adGroupLeads: [], leadSources: periodSources(days), accounts, ads, sites: periodSites(days),
     traffic: summed("traffic", ["company", "site", "source"], ["visits"]).sort((a, b) => (b.visits ?? 0) - (a.visits ?? 0)),
     // Ortalama konum, gösterim sayısına göre ağırlıklandırılır.
     seo: collect("seo", ["company", "site", "keyword"]).map((rows) => {
