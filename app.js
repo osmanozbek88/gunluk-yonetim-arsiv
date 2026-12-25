@@ -504,7 +504,7 @@ function managementNotes(report) {
   const n = numbers(report);
   if (n.matchLeads !== null && n.matchLeads !== n.matchCrm) notes.push(["CRM karşılaştırması", `Her iki sayısı da girilen hesaplarda ${count(n.matchLeads)} platform lead’i ve ${count(n.matchCrm)} CRM kaydı var. Fark ${count(Math.abs(n.matchLeads - n.matchCrm))}.`]);
   if (n.spend !== null && n.budget !== null) {
-    const comparable = groupRows(report, "accounts").filter((row) => isSet(row.spend) && isSet(row.budget));
+    const comparable = groupRows(report, "accounts").filter((row) => isSet(row.spend) && isSet(row.budget) && !row.budgetGap);
     const over = comparable.filter((row) => Number(row.spend) > Number(row.budget));
     if (over.length) notes.push(["Bütçe sapması", over.map((row) => `${row.company} · ${row.account} ${amount(Number(row.spend) - Number(row.budget))} üzerinde`).join(" · ")]);
   }

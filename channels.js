@@ -235,11 +235,12 @@ function brandPlatformCard(company, platform, platformAds, platformAccounts, rep
       const accountResults = resultText(platformAccounts);
       return ["Toplam", amount(cardMetrics.budget), amount(cardMetrics.spend), stat(conv), amount(costPerLead(cardMetrics.spend, conv)), count(leads), amount(costPerLead(cardMetrics.spend, (isPeriod() ? costedLeadTotal : leads) - unattributedCrm)), accountResults === "—" ? resultText(platformAds) : accountResults].map(esc);
     })() : null;
+    const gapNote = platformAccounts.some((row) => row.budgetGap) ? '<p class="ad-card-note">Bazı günlerin bütçesi girilmediği için toplam bütçe harcamadan düşük görünebilir.</p>' : "";
     const extraBudget = isPeriod() ? (adMetrics([], platformAds).budget ?? 0) - (cardMetrics.budget ?? 0) : 0;
     const budgetNote = extraBudget > 1 ? `<p class="ad-card-note">Satırlardaki bütçelerin ${esc(amount(extraBudget))} kadarı sonradan kapatılan kampanyalara ait, toplama katılmaz.</p>` : "";
     const uncosted = isPeriod() ? uncostedNote(accountLeadTotal, costedLeadTotal) : "";
     const leadNote = uncosted ? `<p class="ad-card-note">Lead başı maliyet · ${esc(uncosted)}.</p>` : "";
-    body = `<div class="ad-card-table">${table(platformTableHeaders(), tableRows.map((row) => row.map(esc)), "", foot)}</div>${budgetNote}${leadNote}${detailsDrawer(rows)}`;
+    body = `<div class="ad-card-table">${table(platformTableHeaders(), tableRows.map((row) => row.map(esc)), "", foot)}</div>${gapNote}${budgetNote}${leadNote}${detailsDrawer(rows)}`;
   } else {
     const n = cardMetrics;
     const conv = n.conversions;
@@ -350,20 +351,21 @@ function agencyRows(report) {
 const platformName = (platform) => channelKey(platform) === "googleads" ? "Google Ads" : "Meta";
 const platformDot = (platform) => `<span class="ad-platform-dot ${channelKey(platform) === "googleads" ? "google" : "meta"}" aria-hidden="true"></span>`;
 function agencyCard(card) {
-  const used = card.budget > 0 && card.spend !== null ? Math.round((card.spend / card.budget) * 100) : null;
+  const gap = card.rows.some((row) => row.budgetGap);
+  const used = !gap && card.budget > 0 && card.spend !== null ? Math.round((card.spend / card.budget) * 100) : null;
   const detail = [card.place, card.rows.length > 1 ? `${card.rows.length} kampanya` : ""].filter(Boolean).join(" · ");
   return `<article class="agency-card${card.spend > 0 ? "" : " is-idle"}">
     <h4>${esc(card.service)}</h4><p class="agency-card-place">${esc(detail)}</p>
     <p class="agency-card-spend"><strong>${esc(wholeAmount(card.spend))}</strong> harcandı</p>
     <div class="agency-bar${used > 120 ? " is-over" : ""}" aria-hidden="true"><span style="width:${Math.min(100, used ?? 0)}%"></span></div>
-    <p class="agency-card-budget">${card.budget === null ? "Bütçe bilgisi yok" : `Bütçe ${esc(wholeAmount(card.budget))}${used === null ? "" : ` · %${used} kullanıldı`}`}</p>
+    <p class="agency-card-budget">${card.budget === null ? "Bütçe bilgisi yok" : `Bütçe ${esc(wholeAmount(card.budget))}${gap ? " · bazı günlerin bütçesi yok" : used === null ? "" : ` · %${used} kullanıldı`}`}</p>
     <dl><div><dt>Dönüşüm</dt><dd>${esc(stat(card.conversions))}</dd></div>${card.leads === null ? "" : `<div><dt>Lead</dt><dd>${esc(count(card.leads))}</dd></div>`}</dl>
   </article>`;
 }
 const agencyDate = () => isPeriod() ? `<span class="agency-date">${esc(periodLabel(currentBounds()))}</span>` : `<time class="agency-date" datetime="${esc(state.date)}">${esc(longDate(state.date))}</time>`;
 function agencySection(agency) {
   const kpis = [
-    ["Toplam bütçe", wholeAmount(agency.budget), agency.unknownBudgets ? `${agency.unknownBudgets} reklamın bütçesi hariç` : ""], ["Toplam harcama", wholeAmount(agency.spend)], ["Toplam dönüşüm", stat(agency.conversions)],
+    ["Toplam bütçe", wholeAmount(agency.budget), agency.unknownBudgets ? forPeriod(`${agency.unknownBudgets} reklamın bütçesi hariç`, "Bazı günlerin bütçesi hariç") : ""], ["Toplam harcama", wholeAmount(agency.spend)], ["Toplam dönüşüm", stat(agency.conversions)],
     ["Toplam lead", count(agency.leads)], ["Lead başı maliyet", wholeAmount(agency.leadCost), agency.uncosted]
   ];
   const accounts = agency.accounts.map((item) => `<section class="agency-account">
@@ -447,7 +449,7 @@ function advertisingInfographic(report, rows) {
         <span class="ad-info-kicker">Belirlenen Bütçe</span>
       </div>
       <div class="ad-info-value">${esc(amount(totalBudget))}</div>
-      <p class="ad-info-phrase">${forPeriod("Günlük toplam reklam bütçesi", "Günlük bütçelerin dönem toplamı")}</p>
+      <p class="ad-info-phrase">${forPeriod("Günlük toplam reklam bütçesi", report.accounts.some((row) => row.budgetGap) ? "Bütçesi bilinen günlerin toplamı" : "Günlük bütçelerin dönem toplamı")}</p>
       ${budgetBase > 0 ? `<div class="ad-info-bar" aria-hidden="true"><span class="bar-google" style="width:${googleBudgetPct}%"></span><span class="bar-meta" style="width:${metaBudgetPct}%"></span></div>
       <div class="ad-info-legend"><span><i class="dot-google"></i>Google %${googleBudgetPct}</span><span><i class="dot-meta"></i>Meta %${metaBudgetPct}</span></div>` : ""}
     </div>
@@ -759,7 +761,7 @@ function periodAdvertising(days) {
     groupLeads,
     accounts: [...accounts.values()].map((rows) => ({
       ...rows[0], ...Object.fromEntries([...sums, "untyped", "crm", "leadTotal", "costedLeads", "unattributedCrm", "costedSpend", "costedConversions"].map((key) => [key, total(rows, key) ?? undefined])),
-      complete: rows.every((row) => row.complete), periodDays: rows.length
+      complete: rows.every((row) => row.complete), periodDays: rows.length, budgetGap: rows.some((row) => row.spend > 0 && row.budget === null)
     })),
     ads: [...ads.values()].map((rows) => {
       const resultType = lastSet(rows, "resultType");
