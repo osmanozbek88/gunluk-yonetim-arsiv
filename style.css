@@ -183,6 +183,7 @@ button.metric:focus-visible { z-index: 1; outline-offset: -3px; }
 .agency-account-side dl > div { display: flex; justify-content: space-between; gap: .5rem; }
 .agency-account-side dt { font-weight: 500; color: var(--muted); }
 .agency-account-side dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.agency-account-side .is-part { padding-left: .85rem; font-size: .93em; }
 .agency-account-body { min-width: 0; }
 .agency-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
 .agency-cards.is-many { grid-template-columns: repeat(4, minmax(0, 1fr)); }

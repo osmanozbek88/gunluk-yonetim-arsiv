@@ -114,11 +114,19 @@ function groupedAds(campaigns) {
   );
 }
 // Reklamların hepsi formla eşleşmişse eşleşen lead, değilse hesabın Kommo kaynak filtresi sayılır.
-function accountLeads(accounts, ads) {
-  if (accounts.some((row) => row.periodDays)) return { complete: accounts.every((row) => row.complete), leads: total(accounts, "leadTotal"), costed: total(accounts, "costedLeads") };
+// Facebook ve Instagram mesaj ve yorumları da (TRASH hariç) Meta lead'idir; hangi kampanyadan geldikleri bilinmediği için ayrı satırda gösterilir.
+function paidMessages(accounts, ads, report) {
+  const { company, account, market } = accounts[0] || ads[0] || {};
+  // Meta reklamının harcama yapmadığı günün mesajı reklama yazılmaz.
+  if (channelKey(account) !== "meta" || channelKey(market) === "turkiye" || !(adMetrics(accounts, ads).spend > 0)) return null;
+  return total(groupRows(report, "kommo").filter((row) => channelKey(row.company) === channelKey(company)), "metaMessages");
+}
+function accountLeads(accounts, ads, report) {
+  if (accounts.some((row) => row.periodDays)) return { complete: accounts.every((row) => row.complete), leads: total(accounts, "leadTotal"), costed: total(accounts, "costedLeads"), messages: total(accounts, "messageTotal") };
   const complete = ads.length > 0 && ads.every((row) => isSet(row.matchedLeads));
-  const leads = complete ? total(ads, "matchedLeads") : total(accounts, "crm") ?? total(ads, "leads");
-  return { complete, leads, costed: leads };
+  const messages = paidMessages(accounts, ads, report);
+  const leads = sumValues([complete ? total(ads, "matchedLeads") : total(accounts, "crm") ?? total(ads, "leads"), messages]);
+  return { complete, leads, costed: leads, messages };
 }
 // Dönemde harcaması girilmemiş günlerin lead'leri maliyete katılmaz; yoksa lead maliyeti olduğundan düşük görünür.
 const uncostedNote = (leads, costed) => leads > (costed ?? 0) ? `Harcaması girilmeyen günlerdeki ${count(leads - (costed ?? 0))} lead hariç` : "";
@@ -213,7 +221,7 @@ function brandPlatformCard(company, platform, platformAds, platformAccounts, rep
   const title = isGoogle ? "Google Ads" : "Meta Reklamları";
   const dotClass = isGoogle ? "google" : "meta";
   const cardMetrics = adMetrics(platformAccounts, platformAds);
-  const { complete, leads: accountLeadTotal, costed: costedLeadTotal } = accountLeads(platformAccounts, platformAds);
+  const { complete, leads: accountLeadTotal, costed: costedLeadTotal, messages } = accountLeads(platformAccounts, platformAds, report);
   const unattributedCrm = complete ? 0 : total(platformAccounts, "unattributedCrm") ?? 0;
   let body = "";
   if (platformAds.length) {
@@ -222,13 +230,14 @@ function brandPlatformCard(company, platform, platformAds, platformAccounts, rep
     const campaignLeads = rows.map((row) => groupLeadCount(row, report));
     const leadTotal = sumValues(campaignLeads);
     const hasAccountLeadTotal = accountLeadTotal !== null && (campaignLeads.includes(null) || accountLeadTotal !== leadTotal);
-    const unsplit = leadTotal === null ? 0 : (accountLeadTotal ?? 0) - leadTotal;
+    const unsplit = leadTotal === null ? 0 : (accountLeadTotal ?? 0) - (messages ?? 0) - leadTotal;
     const tableRows = rows.map((row) => platformGroupValues(row, report));
     // Ortak bütçe birden çok kampanyada yazabilir; tek grupta hesabın bütçesi geçerlidir.
     if (tableRows.length === 1) tableRows[0][1] = amount(cardMetrics.budget);
     const splitRow = tableRows.find(([name]) => name === ungrouped);
     if (unsplit > 0 && splitRow) splitRow[5] = count(unsplit);
     else if (unsplit > 0) tableRows.push([ungrouped, "—", "—", "—", "—", count(unsplit), "—", "—"]);
+    if (messages > 0) tableRows.push(["Mesaj ve yorum", "—", "—", "—", "—", count(messages), "—", "—"]);
     const foot = rows.length > 1 || cardMetrics.conversions !== campaignConversions || hasAccountLeadTotal ? (() => {
       const conv = cardMetrics.conversions;
       const leads = accountLeadTotal ?? leadTotal;
@@ -244,7 +253,7 @@ function brandPlatformCard(company, platform, platformAds, platformAccounts, rep
   } else {
     const n = cardMetrics;
     const conv = n.conversions;
-    const leads = total(platformAccounts, "crm") ?? total(platformAccounts, "leads");
+    const leads = sumValues([total(platformAccounts, "crm") ?? total(platformAccounts, "leads"), messages]);
     const breakdown = resultText(platformAccounts);
     const note = breakdown === "—" ? platformAccounts.map((row) => row.note).filter(Boolean).join(" · ") || "—" : breakdown;
     const summaryRow = ["Hesap özeti", amount(n.budget), amount(n.spend), stat(conv), amount(costPerLead(n.spend, conv)), count(leads), amount(costPerLead(n.spend, (leads ?? 0) - unattributedCrm)), note].map(esc);
@@ -289,7 +298,7 @@ function brandAdvertisingCards(report) {
       ${trNote}
     </article>`;
   }).filter(Boolean);
-  return blocks.length ? `<div class="ad-brand-list">${blocks.join("")}</div><p class="agency-note agency-legend">Google lead’leri, lead’in ülkesine göre reklam gruplarına ayrılır. Ülkesi tek bir gruba uymayan lead’ler ayrı satırda gösterilir. Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır.</p>` : `<p class="empty">${forPeriod("Bu gün", "Bu dönem")} için reklam veya kampanya kaydı yok.</p>`;
+  return blocks.length ? `<div class="ad-brand-list">${blocks.join("")}</div><p class="agency-note agency-legend">Google lead’leri, lead’in ülkesine göre reklam gruplarına ayrılır. Ülkesi tek bir gruba uymayan lead’ler ayrı satırda gösterilir. Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır. Facebook ve Instagram mesaj ve yorumları da Meta lead’idir (TRASH hariç) ve ayrı satırda gösterilir.</p>` : `<p class="empty">${forPeriod("Bu gün", "Bu dönem")} için reklam veya kampanya kaydı yok.</p>`;
 }
 const adServiceNames = [
   [/rakip|competitor/i, "Rakip marka aramaları"], [/brand/i, "Kendi marka araması"],
@@ -321,7 +330,7 @@ function agencyAccount(report, company, platform) {
   const metrics = adMetrics(mainAccounts, mainAds);
   if (!mainAds.length && !(metrics.spend > 0)) return null;
   const matched = total(mainAds, "matchedLeads");
-  const { complete, leads, costed } = accountLeads(mainAccounts, mainAds);
+  const { complete, leads, costed, messages } = accountLeads(mainAccounts, mainAds, report);
   const services = new Map();
   for (const row of mainAds) {
     const service = adServiceOf(row), place = adPlaceOf(row), key = `${service}\0${place}`;
@@ -332,9 +341,9 @@ function agencyAccount(report, company, platform) {
     ...item, budget: total(item.rows, "budget"), spend: total(item.rows, "spend"), conversions: sumConversions(item.rows), leads: total(item.rows, "matchedLeads")
   })).sort((a, b) => (b.spend ?? 0) - (a.spend ?? 0) || (b.budget ?? 0) - (a.budget ?? 0));
   const listed = total(mainAds, "spend");
-  if (cards.length === 1 && cards[0].leads === null) cards[0].leads = leads;
+  if (cards.length === 1 && cards[0].leads === null) cards[0].leads = leads === null ? null : leads - (messages ?? 0);
   return {
-    company, platform, cards, matched, complete, budget: metrics.budget, spend: metrics.spend, conversions: metrics.conversions, leads, costed,
+    company, platform, cards, messages, matched, complete, budget: metrics.budget, spend: metrics.spend, conversions: metrics.conversions, leads, costed,
     unknownBudgets: mainAds.filter((row) => row.periodDays ? row.budgetGap : !isSet(row.budget)).length,
     unlisted: metrics.spend !== null && listed !== null && metrics.spend - listed > 1 ? metrics.spend - listed : null
   };
@@ -370,7 +379,7 @@ function agencySection(agency) {
   ];
   const accounts = agency.accounts.map((item) => `<section class="agency-account">
     <div class="agency-account-side">${brandLogoOnly(item.company)}<span class="agency-platform">${platformDot(item.platform)}${platformName(item.platform)}</span>
-      <dl>${[["Harcama", wholeAmount(item.spend)], ["Dönüşüm", stat(item.conversions)], ["Lead", count(item.leads)]].map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl></div>
+      <dl>${[["Harcama", wholeAmount(item.spend)], ["Dönüşüm", stat(item.conversions)], ["Lead", count(item.leads)], ...(item.messages > 0 ? [["Form", count(item.leads - item.messages), "is-part"], ["Mesaj ve yorum", count(item.messages), "is-part"]] : [])].map(([label, value, cls]) => `<div${cls ? ` class="${cls}"` : ""}><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl></div>
     <div class="agency-account-body"><div class="agency-cards${item.cards.length === 4 || item.cards.length > 6 ? " is-many" : ""}">${item.cards.map(agencyCard).join("")}</div>${item.cards.length ? "" : '<p class="agency-note">Bu gün yalnızca hesap toplamı kaydedildi, reklam ayrıntısı yok.</p>'}
     ${item.unlisted !== null ? `<p class="agency-note">Duraklatılmış kampanyalar ${esc(wholeAmount(item.unlisted))} harcadı, toplama dahil.</p>` : ""}
     ${!item.complete && item.leads > 0 && item.cards.length > 1 ? `<p class="agency-note">${item.matched ? `${esc(count(item.leads))} lead içinden ${esc(count(item.matched))} tanesinin kampanyası belli.` : "Lead’lerin hangi kampanyadan geldiği belli değil."}</p>` : ""}
@@ -389,7 +398,7 @@ function agencyPage() {
   const exact = agencies.some((agency) => agency.accounts.some((item) => item.complete));
   return head("Ajanslar", "Hangi ajans, hangi hesapta, hangi reklamı yaptı", button("Reklamlar", { i: "megaphone", data: 'data-view="advertising"' })) + dateStrip() + demoStrip()
     + (agencies.length ? `<section class="ad-infographic web-infographic" aria-label="Ajans karşılaştırması">${summary}</section><div class="agency-list">${agencies.map(agencySection).join("")}</div>
-      <p class="agency-note agency-legend">Hizmet adları kampanya adlarından çıkarılır. Google lead’leri Kommo kaynak filtresine göredir.${exact ? " Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır." : ""}</p>`
+      <p class="agency-note agency-legend">Hizmet adları kampanya adlarından çıkarılır. Google lead’leri Kommo kaynak filtresine göredir.${exact ? " Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır." : ""}${agencies.some((agency) => agency.accounts.some((item) => item.messages > 0)) ? " Facebook ve Instagram mesaj ve yorumları da Meta lead’idir (TRASH hariç); hangi kampanyadan geldikleri bilinmediği için kampanya kartlarına yazılmaz." : ""}</p>`
       : `<p class="empty">${forPeriod("Bu gün", "Bu dönem")} için ajansların reklam kaydı yok.</p>`);
 }
 function marketAccounts(rows, market) {
@@ -400,7 +409,7 @@ function marketAccounts(rows, market) {
 function adLeadTotal(report) {
   return sumValues(advertisingRows(report).map((row) => {
     const leadAds = channelRows(report, "ads", row.entry).filter((item) => item.purpose !== "İş ilanı");
-    return accountLeads(channelRows(report, "accounts", row.entry), leadAds).leads;
+    return accountLeads(channelRows(report, "accounts", row.entry), leadAds, report).leads;
   }));
 }
 // Bütün sayfalardaki lead toplamı buradan gelir. Etkinlik formundan gelenler Kommo'da markalara değil Event hunisine düştüğü için ayrıca eklenir.
@@ -500,7 +509,7 @@ function advertisingDetail(report, entry) {
   const accounts = channelRows(report, "accounts", entry);
   const ads = channelRows(report, "ads", entry);
   const n = adMetrics(accounts, ads);
-  const leads = accountLeads(accounts, ads).leads ?? n.leads;
+  const leads = accountLeads(accounts, ads, report).leads ?? n.leads;
   const main = metricLine([[forPeriod("Güncel bütçe", "Toplam bütçe"), amount(n.budget)], [forPeriod("Günlük harcama", "Harcama"), amount(n.spend)], ["Toplam dönüşüm", stat(n.conversions)], ["Dönüşüm başı maliyet", amount(costPerLead(n.conversionSpend, n.costedConversions))], ["Kommo reklam lead’i", count(leads)]]);
   const results = n.conversions === null ? "" : rowNote(adPlatformText(n));
   return detailSection(area, entry, "accounts", main + results + rowNote(accounts[0]?.note)) + detailSection(area, entry, "ads", groupedAdvertising(ads, false, report), n.active === null ? "Kampanyalar" : `Kampanyalar · ${n.active} kampanya yayında`);
@@ -746,11 +755,11 @@ function periodAdvertising(days) {
     for (const [id, item] of daily) {
       const { company, account, market = "" } = item.accounts[0] || item.ads[0];
       const n = adMetrics(item.accounts, item.ads);
-      const { complete, leads } = accountLeads(item.accounts, item.ads);
+      const { complete, leads, messages } = accountLeads(item.accounts, item.ads, report);
       const results = { forms: n.googleForms ?? n.metaForms, whatsapp: n.googleWhatsApp ?? n.metaWhatsApp, calls: n.googleCalls ?? n.metaCalls, offers: n.googleOffers ?? n.metaOffers };
       addTo(accounts, id, {
         company, account, market, budget: n.budget, spend: n.spend, leads: n.leads, conversions: n.conversions, ...results, crm: total(item.accounts, "crm"),
-        costedSpend: n.conversionSpend ?? 0, costedConversions: n.costedConversions ?? 0, leadTotal: leads, costedLeads: n.spend === null ? null : leads,
+        costedSpend: n.conversionSpend ?? 0, costedConversions: n.costedConversions ?? 0, leadTotal: leads, messageTotal: messages, costedLeads: n.spend === null ? null : leads,
         untyped: untypedOf({ conversions: n.conversions, ...results, results: sumValues([n.metaMessages, n.metaApplications]) }),
         complete: complete || (!item.ads.length && !leads), unattributedCrm: complete ? null : total(item.accounts, "unattributedCrm")
       });
@@ -778,7 +787,7 @@ function periodAdvertising(days) {
   return {
     groupLeads,
     accounts: [...accounts.values()].map((rows) => ({
-      ...rows[0], ...Object.fromEntries([...sums, "untyped", "crm", "leadTotal", "costedLeads", "unattributedCrm", "costedSpend", "costedConversions"].map((key) => [key, total(rows, key) ?? undefined])),
+      ...rows[0], ...Object.fromEntries([...sums, "untyped", "crm", "leadTotal", "messageTotal", "costedLeads", "unattributedCrm", "costedSpend", "costedConversions"].map((key) => [key, total(rows, key) ?? undefined])),
       complete: rows.every((row) => row.complete), periodDays: rows.length, budgetGap: rows.some((row) => row.spend > 0 && row.budget === null)
     })),
     ads: [...ads.values()].map((rows) => {
@@ -845,7 +854,7 @@ function combineReports(days, [from, to]) {
     posts: latest("posts", ["company", "account", "title", "type", "plannedDate", "publishedDate"]),
     kommo: collect("kommo", ["company"]).map((rows) => {
       const daily = rows.map((row) => crmMetrics([row]));
-      return { ...lastFields(rows, ["company", "audit"]), ...Object.fromEntries(["leads", "meta", "google", "organic", "converted", "offers", "sales", "salesRevenue"].map((key) => [key, sumValues(daily.map((item) => item[key])) ?? undefined])) };
+      return { ...lastFields(rows, ["company", "audit"]), ...Object.fromEntries(["leads", "meta", "google", "organic", "converted", "offers", "sales", "salesRevenue"].map((key) => [key, sumValues(daily.map((item) => item[key])) ?? undefined])), ...sumFields(rows, ["metaMessages"]) };
     }),
     eventSales: summed("eventSales", ["pipeline"], ["booked", "sales", "salesRevenue"], ["currentBooked", "snapshotDate"]),
     stages: summed("stages", ["company", "stage"], ["leads"]).sort((a, b) => (b.leads ?? 0) - (a.leads ?? 0)),
