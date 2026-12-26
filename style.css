@@ -196,6 +196,7 @@ button.metric:focus-visible { z-index: 1; outline-offset: -3px; }
 .agency-bar.is-over span { background: #b07a1e; }
 .agency-card-budget { margin-top: .35rem; font-size: .79rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .agency-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin: .75rem 0 0; padding-top: .65rem; border-top: 1px solid #e2e8e0; }
+.agency-card dl.has-cost { grid-template-columns: minmax(min-content, 1fr) minmax(min-content, .7fr) minmax(0, 1.45fr); align-items: end; }
 .agency-card dt { font-size: .77rem; font-weight: 550; color: var(--muted); }
 .agency-card dd { margin: 0; font-size: 1.12rem; font-weight: 700; color: var(--forest-dark); font-variant-numeric: tabular-nums; }
 .agency-card.is-idle { background: transparent; border-style: dashed; }

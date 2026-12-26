@@ -359,7 +359,7 @@ function agencyCard(card) {
     <p class="agency-card-spend"><strong>${esc(wholeAmount(card.spend))}</strong> harcandı</p>
     <div class="agency-bar${used > 120 ? " is-over" : ""}" aria-hidden="true"><span style="width:${Math.min(100, used ?? 0)}%"></span></div>
     <p class="agency-card-budget">${card.budget === null ? "Bütçe bilgisi yok" : `Bütçe ${esc(wholeAmount(card.budget))}${gap ? " · bazı günlerin bütçesi yok" : used === null ? "" : ` · %${used} kullanıldı`}`}</p>
-    <dl><div><dt>Dönüşüm</dt><dd>${esc(stat(card.conversions))}</dd></div>${card.leads === null ? "" : `<div><dt>Lead</dt><dd>${esc(count(card.leads))}</dd></div>`}</dl>
+    <dl${card.leads === null ? "" : ' class="has-cost"'}><div><dt>Dönüşüm</dt><dd>${esc(stat(card.conversions))}</dd></div>${card.leads === null ? "" : `<div><dt>Lead</dt><dd>${esc(count(card.leads))}</dd></div><div><dt>Lead başı maliyet</dt><dd>${esc(wholeAmount(costPerLead(card.spend, card.leads)))}</dd></div>`}</dl>
   </article>`;
 }
 const agencyDate = () => isPeriod() ? `<span class="agency-date">${esc(periodLabel(currentBounds()))}</span>` : `<time class="agency-date" datetime="${esc(state.date)}">${esc(longDate(state.date))}</time>`;
