@@ -298,7 +298,7 @@ function brandAdvertisingCards(report) {
       ${trNote}
     </article>`;
   }).filter(Boolean);
-  return blocks.length ? `<div class="ad-brand-list">${blocks.join("")}</div><p class="agency-note agency-legend">Google lead’leri, lead’in ülkesine göre reklam gruplarına ayrılır. Ülkesi tek bir gruba uymayan lead’ler ayrı satırda gösterilir. Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır. Facebook ve Instagram mesaj ve yorumları da Meta lead’idir (TRASH hariç) ve ayrı satırda gösterilir.</p>` : `<p class="empty">${forPeriod("Bu gün", "Bu dönem")} için reklam veya kampanya kaydı yok.</p>`;
+  return blocks.length ? `<div class="ad-brand-list">${blocks.join("")}</div><p class="agency-note agency-legend">Google lead’leri, lead’in ülkesine göre reklam gruplarına ayrılır. Ülkesi tek bir gruba uymayan lead’ler ayrı satırda gösterilir. Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır. Facebook ve Instagram mesaj ve yorumları da Meta lead’idir (TRASH hariç) ve ayrı satırda gösterilir. Formu da olan kişinin mesajı ayrıca sayılmaz.</p>` : `<p class="empty">${forPeriod("Bu gün", "Bu dönem")} için reklam veya kampanya kaydı yok.</p>`;
 }
 const adServiceNames = [
   [/rakip|competitor/i, "Rakip marka aramaları"], [/brand/i, "Kendi marka araması"],
@@ -398,7 +398,7 @@ function agencyPage() {
   const exact = agencies.some((agency) => agency.accounts.some((item) => item.complete));
   return head("Ajanslar", "Hangi ajans, hangi hesapta, hangi reklamı yaptı", button("Reklamlar", { i: "megaphone", data: 'data-view="advertising"' })) + dateStrip() + demoStrip()
     + (agencies.length ? `<section class="ad-infographic web-infographic" aria-label="Ajans karşılaştırması">${summary}</section><div class="agency-list">${agencies.map(agencySection).join("")}</div>
-      <p class="agency-note agency-legend">Hizmet adları kampanya adlarından çıkarılır. Google lead’leri Kommo kaynak filtresine göredir.${exact ? " Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır." : ""}${agencies.some((agency) => agency.accounts.some((item) => item.messages > 0)) ? " Facebook ve Instagram mesaj ve yorumları da Meta lead’idir (TRASH hariç); hangi kampanyadan geldikleri bilinmediği için kampanya kartlarına yazılmaz." : ""}</p>`
+      <p class="agency-note agency-legend">Hizmet adları kampanya adlarından çıkarılır. Google lead’leri Kommo kaynak filtresine göredir.${exact ? " Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır." : ""}${agencies.some((agency) => agency.accounts.some((item) => item.messages > 0)) ? " Facebook ve Instagram mesaj ve yorumları da Meta lead’idir (TRASH hariç); hangi kampanyadan geldikleri bilinmediği için kampanya kartlarına yazılmaz. Formu da olan kişinin mesajı ayrıca sayılmaz." : ""}</p>`
       : `<p class="empty">${forPeriod("Bu gün", "Bu dönem")} için ajansların reklam kaydı yok.</p>`);
 }
 function marketAccounts(rows, market) {
