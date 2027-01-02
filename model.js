@@ -125,9 +125,11 @@ const webNames = ["medworld", "mtturkey", "larasmile", "larasmilepremium", "cosm
 const siteCompanies = ["Medworld", "Mtturkey", "Lara Smile", "Lara Smile Premium", "Cosmos Clinic", "Renua Clinic", "Renua Hair"];
 const channelKey = (name) => normalize(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ı/g, "i").replace(/[^a-z0-9]/g, "");
 const adOwners = {
-  Meta: ["Dijital E-destek", "Dijital E-destek", "Dijital E-destek", "Kendi ekibimiz"],
+  Meta: ["Dijital E-destek", "Dijital E-destek", "Dijital E-destek", "RTN House"],
   "Google Ads": ["Digital Masters", "RTN House", "Kendi ekibimiz", "Kendi ekibimiz"]
 };
+// Ajansın hesabı devraldığı ilk gün. Öncesindeki reklamlar başka ekibindir, ajansa yazılmaz.
+const adOwnerStart = { Meta: ["2026-12-04", "2026-12-04", "2026-12-09", "2026-12-31"] };
 const adEntries = Object.entries(adOwners).flatMap(([account, owners]) => adBrands.flatMap((company, index) => ["", ...adMarkets].map((market) => ({
   id: [channelKey(account), channelKey(company), channelKey(market)].filter(Boolean).join("-"),
   label: company,

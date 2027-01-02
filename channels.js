@@ -15,7 +15,11 @@ function brandLogoOnly(company) {
 }
 function adOwnerOf(company, account) {
   const index = adBrands.findIndex((brand) => channelKey(brand) === channelKey(company));
-  return index >= 0 ? adOwners[account]?.[index] || "" : "";
+  return index >= 0 && (isPeriod() || isDemo() || !beforeOwner({ company, account }, state.date)) ? adOwners[account]?.[index] || "" : "";
+}
+function beforeOwner(row, date) {
+  const platform = Object.keys(adOwnerStart).find((key) => channelKey(key) === channelKey(row.account));
+  return date < (adOwnerStart[platform]?.[adBrands.findIndex((brand) => channelKey(brand) === channelKey(row.company))] || "");
 }
 
 function channelAction(label, page, area, entry, section, style = "secondary") {
@@ -305,7 +309,7 @@ const adServiceNames = [
   [/sat[ıi]ş formu/i, "Diş tedavisi satış formu"], [/zirconia/i, "Zirkonyum kaplama"], [/veneer/i, "Kaplama (veneer)"],
   [/turkey teeth/i, "Turkey Teeth (diş estetiği)"], [/hollywood/i, "Hollywood gülüşü"], [/smile makeover/i, "Gülüş tasarımı"],
   [/esthetic dentistry/i, "Estetik diş hekimliği"], [/implant/i, "İmplant"], [/treatment|dental/i, "Genel diş tedavisi"],
-  [/hair transplant|\bsac\b/i, "Saç ekimi"], [/\bbbl\b/i, "BBL ve liposuction"], [/mommy makeover/i, "Mommy makeover"], [/facelift/i, "Yüz germe"], [/rhinoplasty/i, "Rinoplasti"], [/check-?up/i, "Check-up"], [/physiotherapy/i, "Fizyoterapi"], [/healthprograms/i, "Sağlık programları"],
+  [/hair transplant|\bsac\b/i, "Saç ekimi"], [/\bbbl\b/i, "BBL ve liposuction"], [/mommy makeover/i, "Mommy makeover"], [/facelift/i, "Yüz germe"], [/rhinoplasty/i, "Rinoplasti"], [/check-?up/i, "Check-up"], [/physiotherapy|fizik tedavi/i, "Fizyoterapi"], [/healthprograms/i, "Sağlık programları"],
   [/gdn/i, "Görüntülü reklam"], [/pmax/i, "Performans Max"]
 ];
 function adServiceOf(row) {
@@ -357,6 +361,24 @@ function agencyRows(report) {
     return { name, id: `agency-${channelKey(name)}`, accounts, budget: sum("budget"), spend: sum("spend"), conversions: sum("conversions"), leads: sum("leads"), leadCost: leadsKnown ? costPerLead(sum("spend"), sum("costed")) : null, uncosted: uncostedNote(sum("leads"), sum("costed")), unknownBudgets: accounts.reduce((all, item) => all + item.unknownBudgets, 0) };
   }).filter((agency) => agency.accounts.length);
 }
+// Ajans hesabı devralmadan önceki günlerin reklamlarını çıkarır; dönem toplamı kalan günlerden kurulur.
+function agencyReport() {
+  const report = currentReport();
+  if (isDemo()) return { report, trimmed: false };
+  let trimmed = false;
+  const own = (date, day) => {
+    const kept = Object.fromEntries(["accounts", "ads"].map((key) => [key, groupRows(day, key).filter((row) => {
+      const early = beforeOwner(row, date);
+      if (early && channelKey(row.market) !== "turkiye" && rowNumber(row, "spend") > 0) trimmed = true;
+      return !early;
+    })]));
+    return { ...day, ...kept };
+  };
+  if (!isPeriod()) return { report: own(state.date, report), trimmed };
+  const days = periodDays().map((date) => [date, own(date, reports[date])]);
+  return trimmed ? { report: { ...report, ...periodAdvertising(days) }, trimmed } : { report, trimmed };
+}
+const agencyStartNote = () => Object.entries(adOwnerStart).flatMap(([platform, starts]) => [...new Set(starts.map((_, index) => adOwners[platform][index]))].map((name) => ` ${name} işe başlamadan önceki ${platformName(platform)} reklamları bu sayfada sayılmaz (${starts.map((date, index) => adOwners[platform][index] === name ? `${adBrands[index]} ${dateLabel(date, { day: "numeric", month: "long" })}` : "").filter(Boolean).join(", ")}).`)).join("");
 const platformName = (platform) => channelKey(platform) === "googleads" ? "Google Ads" : "Meta";
 const platformDot = (platform) => `<span class="ad-platform-dot ${channelKey(platform) === "googleads" ? "google" : "meta"}" aria-hidden="true"></span>`;
 function agencyCard(card) {
@@ -388,7 +410,7 @@ function agencySection(agency) {
     <dl>${kpis.map(([label, value, extra]) => `<div><dt>${label}</dt><dd>${esc(value)}${extra ? `<small>${esc(extra)}</small>` : ""}</dd></div>`).join("")}</dl></header>${accounts}</article>`;
 }
 function agencyPage() {
-  const report = currentReport();
+  const { report, trimmed } = agencyReport();
   const agencies = agencyRows(report);
   const summary = agencies.map((agency) => `<a class="ad-info-step agency-jump" href="#${agency.id}">
     <div class="ad-info-top"><span class="ad-info-icon">${icon("megaphone")}</span><span class="agency-jump-name">${esc(agency.name)}${agencyDate()}</span></div>
@@ -398,7 +420,7 @@ function agencyPage() {
   const exact = agencies.some((agency) => agency.accounts.some((item) => item.complete));
   return head("Ajanslar", "Hangi ajans, hangi hesapta, hangi reklamı yaptı", button("Reklamlar", { i: "megaphone", data: 'data-view="advertising"' })) + dateStrip() + demoStrip()
     + (agencies.length ? `<section class="ad-infographic web-infographic" aria-label="Ajans karşılaştırması">${summary}</section><div class="agency-list">${agencies.map(agencySection).join("")}</div>
-      <p class="agency-note agency-legend">Hizmet adları kampanya adlarından çıkarılır. Google lead’leri Kommo kaynak filtresine göredir.${exact ? " Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır." : ""}${agencies.some((agency) => agency.accounts.some((item) => item.messages > 0)) ? " Facebook ve Instagram mesaj ve yorumları da Meta lead’idir (TRASH hariç); hangi kampanyadan geldikleri bilinmediği için kampanya kartlarına yazılmaz. Formu da olan kişinin mesajı ayrıca sayılmaz." : ""}</p>`
+      <p class="agency-note agency-legend">Hizmet adları kampanya adlarından çıkarılır. Google lead’leri Kommo kaynak filtresine göredir.${exact ? " Meta lead’leri form etiketiyle reklama eşlenir, etkinlik kayıtları da sayılır." : ""}${agencies.some((agency) => agency.accounts.some((item) => item.messages > 0)) ? " Facebook ve Instagram mesaj ve yorumları da Meta lead’idir (TRASH hariç); hangi kampanyadan geldikleri bilinmediği için kampanya kartlarına yazılmaz. Formu da olan kişinin mesajı ayrıca sayılmaz." : ""}${trimmed ? esc(agencyStartNote()) : ""}</p>`
       : `<p class="empty">${forPeriod("Bu gün", "Bu dönem")} için ajansların reklam kaydı yok.</p>`);
 }
 function marketAccounts(rows, market) {
